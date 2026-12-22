@@ -27,7 +27,7 @@ export interface Spec {
   decisions: { question: string; answer: string; byUser: boolean }[];
 }
 
-export interface PlannedExport { name: string; signature: string; behaviour: string }
+export interface PlannedExport { name: string; kind: "function" | "class" | "const"; signature: string; behaviour: string }
 export interface PlannedFile {
   path: string;
   purpose: string;
@@ -40,34 +40,43 @@ export interface PlannedFile {
 export interface UiElement { id: string; role: string; purpose: string } // id = DOM id
 export interface Plan {
   approach: string;
+  /** 1 to 4 real design choices, shown in the report. */
+  decisions: { what: string; why: string; alternative: string }[];
   visualDirection: string; // "" for python
   files: PlannedFile[];
   ui: UiElement[]; // [] for python
 }
 
+/** target = a planned DOM id. css/nth narrow to a descendant, e.g. the second delete button in #list. */
+export interface Target { target: string; css?: string; nth?: number }
 export type UiStep =
-  | { do: "click"; target: string }
-  | { do: "type"; target: string; text: string }
-  | { do: "select"; target: string; value: string }
-  | { do: "press"; target: string; key: string }
-  | { do: "expectText"; target: string; contains: string }
-  | { do: "expectValue"; target: string; equals: string }
-  | { do: "expectVisible"; target: string }
-  | { do: "expectHidden"; target: string }
+  | ({ do: "click" } & Target)
+  | ({ do: "type"; text: string } & Target)
+  | ({ do: "select"; value: string } & Target)
+  | ({ do: "press"; key: string } & Target)
+  | ({ do: "expectText"; contains: string } & Target)
+  | ({ do: "expectNoText"; contains: string } & Target)
+  | ({ do: "expectValue"; equals: string } & Target)
+  | ({ do: "expectVisible" } & Target)
+  | ({ do: "expectHidden" } & Target)
   | { do: "expectCount"; target: string; css: string; count: number }
+  | { do: "reload" } // restarts the page, keeps stored data
   | { do: "wait"; ms: number };
 export interface UiCheck { name: string; requirement: string; steps: UiStep[] }
-/** python: run the entry point with these args/stdin and look at stdout. */
-export interface CliCheck { name: string; requirement: string; args: string[]; stdin: string; stdoutContains: string[] }
+export interface CliRun { args: string[]; stdin: string; stdoutContains: string[]; stderrContains: string[]; exitCode: number | null }
+/** python: the runs share one working folder, seeded with `files`. */
+export interface CliCheck { name: string; requirement: string; files: FileMap; runs: CliRun[] }
 export interface TestSuite { files: FileMap; ui: UiCheck[]; cli: CliCheck[] }
 
 export type CheckLayer = "static" | "unit" | "boot" | "ui" | "cli";
 export interface CheckResult {
-  id: string; // stable across runs, e.g. "unit:R2 rejects an empty title"
+  id: string; // "<layer>:<name>", stable across runs
   layer: CheckLayer;
   name: string;
   requirement: string | null;
-  status: "pass" | "fail" | "disputed";
+  status: "pass" | "fail" | "skipped";
+  /** Why it failed. "load" = the module or test file never ran. null unless failed. */
+  cause: "assert" | "throw" | "load" | "timeout" | null;
   detail: string;
   file: string | null;
 }
@@ -84,9 +93,9 @@ export interface StepPayloads {
   plan: { spec: Spec; problems: string[] };
   tests: { spec: Spec; plan: Plan; problems: string[] };
   build: { spec: Spec; plan: Plan; write: string[]; existing: FileMap; problems: string[] };
-  repair: { spec: Spec; plan: Plan; files: FileMap; tests: TestSuite; failures: CheckResult[]; findings: Finding[]; previousAttempt: string };
-  judge: { spec: Spec; plan: Plan; test: string; claim: string };
-  review: { spec: Spec; plan: Plan; files: FileMap; results: CheckResult[] };
+  repair: { spec: Spec; plan: Plan; files: FileMap; tests: TestSuite; failures: CheckResult[]; findings: Finding[]; previousAttempt: string; problems: string[] };
+  judge: { spec: Spec; plan: Plan; test: string; claim: string; problems: string[] };
+  review: { spec: Spec; plan: Plan; files: FileMap; results: CheckResult[]; problems: string[] };
 }
 export interface StepUsage { model: string; inputTokens: number; outputTokens: number; ms: number }
 export interface StepResult { text: string; truncated: boolean; usage: StepUsage }
@@ -101,6 +110,10 @@ export interface Runner {
   /** web only: starts the app, captures errors, then runs each check in a fresh start. */
   ui(files: FileMap, checks: UiCheck[]): Promise<CheckResult[]>;
   cli(files: FileMap, checks: CliCheck[]): Promise<CheckResult[]>;
+  /** srcdoc for the visitor's preview: loop guards and stand-ins included. */
+  preview(files: FileMap): string;
+  /** python run panel */
+  run(files: FileMap, args: string[], stdin: string): Promise<{ stdout: string; stderr: string; exitCode: number; timedOut: boolean }>;
   dispose(): void;
 }
 
@@ -121,25 +134,80 @@ export interface RunState {
   id: string;
   createdAt: number;
   updatedAt: number;
+  /** Everything the visitor sent, attachment text included. Quotes are checked against this. */
   request: string;
+  message: string; // what they typed, for display
   attachment: { name: string; chars: number } | null;
   stage: StageId;
-  status: "running" | "asking" | "paused" | "done" | "failed";
+  status: "running" | "asking" | "paused" | "stopped" | "done" | "failed";
   pauseReason: StepErrorKind | null;
   error: string | null;
   spec: Spec | null;
   plan: Plan | null;
   tests: TestSuite | null;
   testsHash: string | null;
+  excluded: { id: string; why: "hollow" | "disputed"; reason: string }[];
   files: FileMap;
   results: CheckResult[];
   best: Snapshot | null;
   repairRounds: number;
   findings: Finding[];
   reviewed: boolean;
+  endedEarly: "calls" | "build" | null;
   calls: (StepUsage & { role: Role })[];
   log: LogEntry[];
   output: FileMap | null; // the packaged folder
 }
 /** UI-only, never persisted. */
 export interface Live { role: Role | null; model: string | null; text: string }
+
+/* ---------- slice interfaces ---------- */
+
+/** value is null when problems is non-empty, unless a partial value is still usable (tests). notes never block. */
+export interface Gate<T> { value: T | null; problems: string[]; notes: string[] }
+export interface ParsedFiles { files: FileMap; truncated: string[]; problems: string[] }
+export interface Edit { path: string; search: string; replace: string }
+export interface ParsedRepair { rootCause: string; files: FileMap; edits: Edit[]; disputes: { checkId: string; claim: string }[]; truncated: string[]; problems: string[] }
+export interface Verdict { upheld: boolean; reason: string }
+export type IntakeProblem = "empty" | "too-short" | "too-long" | "wrong-type" | "empty-file" | "not-text" | "too-many-files";
+
+/** S1: src/lib/gates/index.ts exports these as plain functions. */
+export interface Gates {
+  readAttachment(files: { name: string; bytes: Uint8Array }[]): { ok: true; name: string; text: string } | { ok: false; problem: IntakeProblem; message: string };
+  checkRequest(message: string, attachmentText: string | null): { ok: true; request: string } | { ok: false; problem: IntakeProblem; message: string };
+  checkSpec(raw: string, request: string): Gate<Spec>;
+  checkPlan(raw: string, spec: Spec): Gate<Plan>;
+  checkTests(raw: string, spec: Spec, plan: Plan): Gate<TestSuite>;
+  /** requirement ids with no non-excluded check */
+  uncovered(spec: Spec, tests: TestSuite, excluded: { id: string }[]): string[];
+  /** two stub sets: one whose functions throw, one whose functions return a sentinel */
+  makeStubs(plan: Plan, kind: Kind): { throwing: FileMap; sentinel: FileMap };
+  /** dependency order, at most 4 files each */
+  batches(plan: Plan): string[][];
+  parseFiles(raw: string, expected: string[]): ParsedFiles;
+  /** per-file text and import checks after a build batch; keys are failing paths */
+  checkCode(files: FileMap, written: string[], plan: Plan, kind: Kind): { problems: Record<string, string[]>; notes: string[] };
+  /** static layer for web, also called by Runner.inspect */
+  inspectWeb(files: FileMap, plan: Plan): CheckResult[];
+  parseRepair(raw: string): ParsedRepair;
+  applyRepair(files: FileMap, repair: ParsedRepair, plan: Plan): { files: FileMap; problems: string[] };
+  parseVerdict(raw: string): Verdict | null;
+  checkFindings(raw: string, files: FileMap, spec: Spec): Gate<Finding[]>;
+}
+
+export interface Store { save(s: RunState): Promise<void>; latest(): Promise<RunState | null>; remove(id: string): Promise<void> }
+/** S4: src/lib/engine/index.ts exports createEngine(deps). S5 only talks to this. */
+export interface Engine {
+  start(message: string, attachment: { name: string; text: string } | null): Promise<void>;
+  /** question id to answer text; missing ids take the default */
+  answer(answers: Record<string, string>): Promise<void>;
+  stop(): void;
+  /** continue a paused, stopped or reloaded run */
+  resume(state?: RunState): Promise<void>;
+  /** package the best snapshot of a stopped or paused run */
+  finishNow(): Promise<void>;
+  clear(): Promise<void>;
+  state(): RunState | null;
+  subscribe(fn: (s: RunState | null, live: Live) => void): () => void;
+}
+export interface EngineDeps { gates: Gates; call: CallStep; runner: Runner; store: Store; now?: () => number }

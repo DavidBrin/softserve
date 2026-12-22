@@ -8,3 +8,5 @@
 - **D6 Tests ship with the download** and run with `node --test` or `python -m unittest`.
 - **D7 The free tier's region rule is enforced in code** for the EEA, UK and Switzerland.
 - **D8 No accounts, no server storage.** Runs live in the visitor's browser.
+- **D9 Two spec reviews before any code** (feasibility, drift from the request). Both said revise. All 21 findings were accepted, among them: forms never submit in a Chromium frame without `allow-forms`; Pyodide only starts in a data-URL module worker; downloads need a single-file copy because modules are blocked from disk; the "TODO" ban would have rejected every to-do app.
+- **D10 No follow-up edits in v1.** The conversation covers the request, the questions and the result.
