@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+.dev.vars*
+node_modules/
+dist/
+.wrangler/
+.vercel/
+.next/
+.DS_Store
+test-results/
+playwright-report/
+*.tsbuildinfo
+notes/
+next-env.d.ts
