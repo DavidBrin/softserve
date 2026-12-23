@@ -77,8 +77,12 @@ export interface CheckResult {
   status: "pass" | "fail" | "skipped";
   /** Why it failed. "load" = the module or test file never ran. null unless failed. */
   cause: "assert" | "throw" | "load" | "timeout" | null;
+  /** May be non-empty on a pass, e.g. an uncaught error alongside it. Show it. */
   detail: string;
+  /** The source file at fault, when known. */
   file: string | null;
+  /** unit only: the test file this result came from. */
+  testFile?: string | null;
 }
 export interface Finding { file: string; quote: string; requirement: string | null; severity: "high" | "low"; problem: string; failure: string }
 
@@ -155,6 +159,10 @@ export interface RunState {
   repairRounds: number;
   findings: Finding[];
   reviewed: boolean;
+  /** Serious findings changed after the review and not reviewed again. */
+  changedAfterReview?: Finding[];
+  /** Findings dropped because their quote is not in the code. */
+  unmatchedFindings?: number;
   endedEarly: "calls" | "build" | null;
   calls: (StepUsage & { role: Role })[];
   log: LogEntry[];
@@ -197,6 +205,10 @@ export interface Gates {
   checkFindings(raw: string, files: FileMap, spec: Spec): Gate<Finding[]>;
 }
 
+/** start/resume reject with this when another tab is driving the same run. */
+export class RunElsewhereError extends Error {
+  constructor() { super("This build is running in another tab."); this.name = "RunElsewhereError"; }
+}
 export interface Store { save(s: RunState): Promise<void>; latest(): Promise<RunState | null>; remove(id: string): Promise<void> }
 /** S4: src/lib/engine/index.ts exports createEngine(deps). S5 only talks to this. */
 export interface Engine {

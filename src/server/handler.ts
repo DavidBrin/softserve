@@ -7,7 +7,7 @@ import { parseStep, type StepRequest } from "./payloads";
 import { promptFor } from "./prompts";
 
 const HEARTBEAT_MS = 10_000;
-const MAX_BODY = 3_000_000;
+const MAX_BODY = 700_000; // eight files of 600 lines, the tests, the spec and the plan, with room to spare
 const HEADERS = {
   "content-type": "text/event-stream; charset=utf-8",
   "cache-control": "no-cache, no-transform",
