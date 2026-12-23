@@ -1,0 +1,365 @@
+{
+ "request": "A page that times my tea. I pick green, black or herbal, it counts down, and it tells me when to take the bag out. I want to be able to pause and start over.",
+ "spec": {
+  "title": "Tea Timer",
+  "slug": "tea-timer",
+  "kind": "web",
+  "summary": "A web page that provides preset countdown timers for green, black, and herbal tea, with options to pause and restart.",
+  "requirements": [
+   {
+    "id": "R1",
+    "statement": "The page must provide selectable tea types with default durations of 3 minutes for green, 4 minutes for black, and 5 minutes for herbal.",
+    "given": "green tea is selected",
+    "when": "the timer starts",
+    "then": "the countdown begins from 3:00",
+    "quote": "I pick green, black or herbal",
+    "assumption": null
+   },
+   {
+    "id": "R2",
+    "statement": "The page must count down the remaining time visually in minutes and seconds.",
+    "given": "a timer running with 2 minutes and 30 seconds remaining",
+    "when": "one second passes",
+    "then": "the display shows 2:29",
+    "quote": "it counts down",
+    "assumption": null
+   },
+   {
+    "id": "R3",
+    "statement": "The page must notify the visitor to remove the tea bag when the countdown reaches zero.",
+    "given": "a timer reaching 0:00",
+    "when": "the countdown completes",
+    "then": "a message shows \"Take the bag out\"",
+    "quote": "tells me when to take the bag out",
+    "assumption": null
+   },
+   {
+    "id": "R4",
+    "statement": "The page must allow the visitor to pause and resume the active countdown.",
+    "given": "a timer running at 2:00",
+    "when": "the pause button is clicked",
+    "then": "the countdown stops at 2:00 and shows a resume option",
+    "quote": "I want to be able to pause",
+    "assumption": null
+   },
+   {
+    "id": "R5",
+    "statement": "The page must allow the visitor to reset the timer back to the selected tea type's full duration.",
+    "given": "a timer running or paused at 1:30 for green tea",
+    "when": "the start over button is clicked",
+    "then": "the display resets to 3:00 and stops",
+    "quote": "start over",
+    "assumption": null
+   }
+  ],
+  "edgeCases": [
+   {
+    "input": "Clicking start without selecting a tea type",
+    "expected": "It defaults to green tea (3:00) and starts the countdown."
+   },
+   {
+    "input": "Clicking pause when the timer is already stopped",
+    "expected": "Nothing changes and the timer remains stopped."
+   },
+   {
+    "input": "Switching tea types while a timer is currently running",
+    "expected": "The timer resets to the newly selected tea type's duration and stops."
+   }
+  ],
+  "nonGoals": [
+   "Custom timer durations: this version uses fixed defaults for the three tea types.",
+   "Audio alarms: this version only shows a visual message."
+  ],
+  "questions": [],
+  "decisions": []
+ },
+ "plan": {
+  "approach": "Keep all tea presets, time formatting, and countdown state transitions inside a single pure module (src/timer.js) that returns new state objects without touching the DOM or clock. index.html provides the static controls and status regions, styles.css delivers a calm ceramic-and-parchment tea room aesthetic, and src/main.js wires button events and a 1-second interval to the pure state functions and re-renders the UI.",
+  "decisions": [
+   {
+    "what": "Represent tea selection with three explicit buttons (#tea-green, #tea-black, #tea-herbal) instead of a <select> dropdown",
+    "why": "With only three fixed presets, one-click buttons are faster to operate, easier to style as tactile tea labels, and make the active tea immediately visible.",
+    "alternative": "A <select> dropdown, rejected because it hides the available durations behind an extra click."
+   },
+   {
+    "what": "Use separate #start-btn, #pause-btn, and #resume-btn buttons toggled via the hidden attribute",
+    "why": "Dedicated buttons with clear states match R4 cleanly and keep both manual interaction and automated testing unambiguous.",
+    "alternative": "A single toggle button whose label mutates between Start, Pause, and Resume, rejected because separate ids are clearer and match the spec's pause/resume wording."
+   },
+   {
+    "what": "Track timer state as a plain object {tea, durationSeconds, remainingSeconds, status, message} where status is 'idle' | 'running' | 'paused' | 'done'",
+    "why": "An explicit finite state machine eliminates ambiguous boolean combinations and guarantees edge cases like pausing while stopped are deterministic no-ops.",
+    "alternative": "Separate isRunning and isPaused booleans, rejected because they allow invalid states such as running and paused simultaneously."
+   }
+  ],
+  "visualDirection": "A calm Japanese-inspired tea counter aesthetic with a warm washi-paper background (#F4EFE6), deep ink-charcoal primary text (#2B2A26), and a botanical matcha-sage accent (#4D6E56) paired with a subtle clay border (#D6CFC2) for clear, high-contrast legibility. Typography pairs a refined system serif stack (Georgia, 'Iowan Old Style', 'Palatino Linotype', serif) for headings and tea labels with tabular-numeral sans-serif (system-ui, -apple-system, sans-serif) for the large countdown clock so digits never jitter as seconds tick. The layout is a single airy vertical column with generous breathing room, three horizontal tea selector tabs at the top, a centered countdown framed by a thin hairline SVG progress ring, and crisp action buttons below. The memorable detail is the subtle tea-steep progress ring and gentle color tint of the ring stroke that shifts softly between sage (green), amber-ochre (black), and dusty rose (herbal).",
+  "files": [
+   {
+    "path": "src/timer.js",
+    "purpose": "Pure state machine, tea preset definitions, and time formatting for the tea timer.",
+    "pure": true,
+    "exports": [
+     {
+      "name": "TEA_PRESETS",
+      "kind": "const",
+      "signature": "TEA_PRESETS: {green: {label: string, seconds: number}, black: {label: string, seconds: number}, herbal: {label: string, seconds: number}}",
+      "behaviour": "Fixed preset durations in seconds: green is 180 (3:00), black is 240 (4:00), herbal is 300 (5:00)."
+     },
+     {
+      "name": "createTimerState",
+      "kind": "function",
+      "signature": "createTimerState(tea?) -> {tea: string | null, durationSeconds: number, remainingSeconds: number, status: string, message: string}",
+      "behaviour": "Returns initial idle state. If tea is omitted or null, tea is null with durationSeconds 180 and remainingSeconds 180. If tea is a valid key in TEA_PRESETS, sets tea, durationSeconds, and remainingSeconds to that preset. Throws RangeError for an unknown tea string."
+     },
+     {
+      "name": "selectTea",
+      "kind": "function",
+      "signature": "selectTea(state, tea) -> {tea: string, durationSeconds: number, remainingSeconds: number, status: string, message: string}",
+      "behaviour": "Returns a new state set to the given tea preset's full duration with status 'idle' and message ''. Even if the timer was running or paused, it resets and stops. Throws RangeError if tea is not in TEA_PRESETS."
+     },
+     {
+      "name": "startTimer",
+      "kind": "function",
+      "signature": "startTimer(state) -> {tea: string, durationSeconds: number, remainingSeconds: number, status: string, message: string}",
+      "behaviour": "If state.tea is null, defaults to 'green' (180s). Resets remainingSeconds to durationSeconds if status is 'done' or remainingSeconds <= 0. Returns a new state with status 'running' and message ''."
+     },
+     {
+      "name": "pauseTimer",
+      "kind": "function",
+      "signature": "pauseTimer(state) -> {tea: string | null, durationSeconds: number, remainingSeconds: number, status: string, message: string}",
+      "behaviour": "If state.status is 'running', returns a new state with status 'paused' keeping remainingSeconds unchanged. Otherwise returns a shallow copy of state unchanged."
+     },
+     {
+      "name": "resumeTimer",
+      "kind": "function",
+      "signature": "resumeTimer(state) -> {tea: string | null, durationSeconds: number, remainingSeconds: number, status: string, message: string}",
+      "behaviour": "If state.status is 'paused', returns a new state with status 'running'. Otherwise returns a shallow copy of state unchanged."
+     },
+     {
+      "name": "resetTimer",
+      "kind": "function",
+      "signature": "resetTimer(state) -> {tea: string | null, durationSeconds: number, remainingSeconds: number, status: string, message: string}",
+      "behaviour": "Returns a new state with status 'idle', message '', and remainingSeconds restored to state.durationSeconds (3:00 if no tea selected)."
+     },
+     {
+      "name": "tickTimer",
+      "kind": "function",
+      "signature": "tickTimer(state) -> {tea: string | null, durationSeconds: number, remainingSeconds: number, status: string, message: string}",
+      "behaviour": "If state.status is not 'running', returns a shallow copy of state unchanged. Otherwise decrements remainingSeconds by 1. If the new remainingSeconds is <= 0, clamps remainingSeconds to 0, sets status to 'done', and sets message to 'Take the bag out'."
+     },
+     {
+      "name": "formatTime",
+      "kind": "function",
+      "signature": "formatTime(seconds) -> string",
+      "behaviour": "Clamps negative values to 0, floors to an integer, and returns M:SS format (e.g. 180 -> '3:00', 149 -> '2:29', 9 -> '0:09', 0 -> '0:00')."
+     }
+    ],
+    "imports": [],
+    "requirements": [
+     "R1",
+     "R2",
+     "R3",
+     "R4",
+     "R5"
+    ]
+   },
+   {
+    "path": "index.html",
+    "purpose": "Static HTML structure containing all tea selector buttons, the countdown display with SVG progress ring, the completion message, and control buttons.",
+    "pure": false,
+    "exports": [],
+    "imports": [],
+    "requirements": [
+     "R1",
+     "R2",
+     "R3",
+     "R4",
+     "R5"
+    ]
+   },
+   {
+    "path": "styles.css",
+    "purpose": "Washi-and-sage visual styling, responsive single-column layout, active button states, and tea-colored SVG ring transitions.",
+    "pure": false,
+    "exports": [],
+    "imports": [],
+    "requirements": [
+     "R1",
+     "R2",
+     "R3",
+     "R4",
+     "R5"
+    ]
+   },
+   {
+    "path": "src/main.js",
+    "purpose": "Thin controller wiring DOM events and a 1-second setInterval to the pure functions in src/timer.js and updating the DOM on every state change.",
+    "pure": false,
+    "exports": [],
+    "imports": [
+     {
+      "from": "src/timer.js",
+      "names": [
+       "createTimerState",
+       "selectTea",
+       "startTimer",
+       "pauseTimer",
+       "resumeTimer",
+       "resetTimer",
+       "tickTimer",
+       "formatTime"
+      ]
+     }
+    ],
+    "requirements": [
+     "R1",
+     "R2",
+     "R3",
+     "R4",
+     "R5"
+    ]
+   }
+  ],
+  "ui": [
+   {
+    "id": "tea-green",
+    "role": "button",
+    "purpose": "Selects green tea (3:00). Carries aria-pressed=\"true\" when green tea is selected (false initially until selected or started) and class active when selected. Clicking it resets the timer to 3:00 and stops it."
+   },
+   {
+    "id": "tea-black",
+    "role": "button",
+    "purpose": "Selects black tea (4:00). Carries aria-pressed=\"true\" when black tea is selected and class active when selected. Clicking it resets the timer to 4:00 and stops it."
+   },
+   {
+    "id": "tea-herbal",
+    "role": "button",
+    "purpose": "Selects herbal tea (5:00). Carries aria-pressed=\"true\" when herbal tea is selected and class active when selected. Clicking it resets the timer to 5:00 and stops it."
+   },
+   {
+    "id": "time-display",
+    "role": "status",
+    "purpose": "Shows the remaining countdown time in M:SS format (no leading zero on single-digit minutes, two-digit seconds). Starts at \"3:00\" before any tea is selected or started, updates every second while running (e.g. \"2:29\"), and shows \"0:00\" when complete."
+   },
+   {
+    "id": "timer-message",
+    "role": "status",
+    "purpose": "Hidden (hidden attribute) while idle, running, or paused. Shown with the exact text \"Take the bag out\" when the countdown reaches 0:00."
+   },
+   {
+    "id": "start-btn",
+    "role": "button",
+    "purpose": "Labelled \"Start\". Visible when status is idle or done. Starts the countdown from the selected tea's full duration; if no tea type has been selected yet, defaults to green tea (3:00) and starts."
+   },
+   {
+    "id": "pause-btn",
+    "role": "button",
+    "purpose": "Labelled \"Pause\". Shown only when status is running (hidden otherwise). Stops the countdown at the current time and reveals the resume button. Clicking when already stopped changes nothing."
+   },
+   {
+    "id": "resume-btn",
+    "role": "button",
+    "purpose": "Labelled \"Resume\". Shown only when status is paused (hidden otherwise). Resumes the countdown from the paused remaining time."
+   },
+   {
+    "id": "reset-btn",
+    "role": "button",
+    "purpose": "Labelled \"Start over\". Always visible. Resets the remaining time to the selected tea type's full duration (or 3:00 if none selected), clears the done message, and stops the timer."
+   },
+   {
+    "id": "progress-bar",
+    "role": "status",
+    "purpose": "Visual SVG ring showing steep progress. Contains an SVG circle element whose stroke-dashoffset updates smoothly with remainingSeconds / durationSeconds."
+   }
+  ]
+ },
+ "tests": {
+  "files": {
+   "tests/timer.test.js": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport {\n  TEA_PRESETS,\n  createTimerState,\n  selectTea,\n  startTimer,\n  pauseTimer,\n  resumeTimer,\n  resetTimer,\n  tickTimer,\n  formatTime\n} from \"../src/timer.js\";\n\ntest(\"R1 createTimerState defaults to green tea duration when tea is omitted\", () => {\n  const state = createTimerState();\n  assert.equal(state.durationSeconds, 180);\n  assert.equal(state.remainingSeconds, 180);\n});\n\ntest(\"R1 selectTea sets black tea duration correctly\", () => {\n  const state = createTimerState();\n  const next = selectTea(state, \"black\");\n  assert.equal(next.tea, \"black\");\n  assert.equal(next.durationSeconds, 240);\n  assert.equal(next.remainingSeconds, 240);\n});\n\ntest(\"R2 formatTime formats seconds into M:SS correctly\", () => {\n  assert.equal(formatTime(180), \"3:00\");\n  assert.equal(formatTime(149), \"2:29\");\n  assert.equal(formatTime(9), \"0:09\");\n  assert.equal(formatTime(0), \"0:00\");\n});\n\ntest(\"R2 tickTimer decrements remaining seconds when running\", () => {\n  let state = createTimerState(\"green\");\n  state = startTimer(state);\n  const ticked = tickTimer(state);\n  assert.equal(ticked.remainingSeconds, 179);\n});\n\ntest(\"R3 tickTimer shows completion message when countdown reaches zero\", () => {\n  let state = createTimerState();\n  state = { ...state, status: \"running\", remainingSeconds: 1 };\n  const doneState = tickTimer(state);\n  assert.equal(doneState.status, \"done\");\n  assert.equal(doneState.remainingSeconds, 0);\n  assert.equal(doneState.message, \"Take the bag out\");\n});\n\ntest(\"R4 pauseTimer stops the active countdown\", () => {\n  let state = createTimerState(\"green\");\n  state = startTimer(state);\n  const paused = pauseTimer(state);\n  assert.equal(paused.status, \"paused\");\n});\n\ntest(\"R4 resumeTimer continues the paused countdown\", () => {\n  let state = createTimerState(\"green\");\n  state = startTimer(state);\n  state = pauseTimer(state);\n  const resumed = resumeTimer(state);\n  assert.equal(resumed.status, \"running\");\n});\n\ntest(\"R5 resetTimer restores full duration and stops\", () => {\n  let state = createTimerState(\"green\");\n  state = startTimer(state);\n  state = { ...state, remainingSeconds: 90 };\n  const reset = resetTimer(state);\n  assert.equal(reset.status, \"idle\");\n  assert.equal(reset.remainingSeconds, 180);\n});\n\ntest(\"R1 clicking start without selecting defaults to green tea\", () => {\n  let state = createTimerState(null);\n  const started = startTimer(state);\n  assert.equal(started.tea, \"green\");\n  assert.equal(started.status, \"running\");\n  assert.equal(started.remainingSeconds, 180);\n});\n\ntest(\"R4 pausing when the timer is already stopped changes nothing\", () => {\n  let state = createTimerState(\"green\");\n  const paused = pauseTimer(state);\n  assert.equal(paused.status, \"idle\");\n});\n\ntest(\"R1 switching tea types while running resets the timer and stops\", () => {\n  let state = createTimerState(\"green\");\n  state = startTimer(state);\n  state = { ...state, remainingSeconds: 100 };\n  const switched = selectTea(state, \"herbal\");\n  assert.equal(switched.tea, \"herbal\");\n  assert.equal(switched.status, \"idle\");\n  assert.equal(switched.remainingSeconds, 300);\n});\n"
+  },
+  "ui": [
+   {
+    "name": "selecting green tea sets initial display",
+    "requirement": "R1",
+    "steps": [
+     {
+      "do": "click",
+      "target": "tea-green"
+     },
+     {
+      "do": "expectValue",
+      "target": "time-display",
+      "equals": "3:00"
+     }
+    ]
+   },
+   {
+    "name": "starting without selection defaults to green tea",
+    "requirement": "R1",
+    "steps": [
+     {
+      "do": "click",
+      "target": "start-btn"
+     },
+     {
+      "do": "expectText",
+      "target": "time-display",
+      "contains": "3:00"
+     }
+    ]
+   },
+   {
+    "name": "pause stops countdown and shows resume",
+    "requirement": "R4",
+    "steps": [
+     {
+      "do": "click",
+      "target": "tea-green"
+     },
+     {
+      "do": "click",
+      "target": "start-btn"
+     },
+     {
+      "do": "click",
+      "target": "pause-btn"
+     },
+     {
+      "do": "expectVisible",
+      "target": "resume-btn"
+     }
+    ]
+   },
+   {
+    "name": "reset brings timer back to full duration",
+    "requirement": "R5",
+    "steps": [
+     {
+      "do": "click",
+      "target": "tea-black"
+     },
+     {
+      "do": "click",
+      "target": "start-btn"
+     },
+     {
+      "do": "click",
+      "target": "reset-btn"
+     },
+     {
+      "do": "expectText",
+      "target": "time-display",
+      "contains": "4:00"
+     }
+    ]
+   }
+  ],
+  "cli": []
+ },
+ "files": {
+  "src/timer.js": "export const TEA_PRESETS = Object.freeze({\n  green: Object.freeze({ label: 'Green', seconds: 180 }),\n  black: Object.freeze({ label: 'Black', seconds: 240 }),\n  herbal: Object.freeze({ label: 'Herbal', seconds: 300 }),\n});\n\nfunction assertValidTea(tea) {\n  if (!Object.prototype.hasOwnProperty.call(TEA_PRESETS, tea)) {\n    throw new RangeError(`Unknown tea type: ${tea}`);\n  }\n}\n\nexport function createTimerState(tea = null) {\n  if (tea === null || tea === undefined) {\n    return {\n      tea: null,\n      durationSeconds: TEA_PRESETS.green.seconds,\n      remainingSeconds: TEA_PRESETS.green.seconds,\n      status: 'idle',\n      message: '',\n    };\n  }\n  assertValidTea(tea);\n  const seconds = TEA_PRESETS[tea].seconds;\n  return {\n    tea,\n    durationSeconds: seconds,\n    remainingSeconds: seconds,\n    status: 'idle',\n    message: '',\n  };\n}\n\nexport function selectTea(_state, tea) {\n  assertValidTea(tea);\n  const seconds = TEA_PRESETS[tea].seconds;\n  return {\n    tea,\n    durationSeconds: seconds,\n    remainingSeconds: seconds,\n    status: 'idle',\n    message: '',\n  };\n}\n\nexport function startTimer(state) {\n  const tea = state.tea === null ? 'green' : state.tea;\n  const durationSeconds = state.tea === null ? TEA_PRESETS.green.seconds : state.durationSeconds;\n  const remainingSeconds =\n    state.status === 'done' || state.remainingSeconds <= 0\n      ? durationSeconds\n      : state.remainingSeconds;\n  return {\n    tea,\n    durationSeconds,\n    remainingSeconds,\n    status: 'running',\n    message: '',\n  };\n}\n\nexport function pauseTimer(state) {\n  if (state.status !== 'running') {\n    return { ...state };\n  }\n  return {\n    ...state,\n    status: 'paused',\n  };\n}\n\nexport function resumeTimer(state) {\n  if (state.status !== 'paused') {\n    return { ...state };\n  }\n  return {\n    ...state,\n    status: 'running',\n  };\n}\n\nexport function resetTimer(state) {\n  return {\n    ...state,\n    remainingSeconds: state.durationSeconds,\n    status: 'idle',\n    message: '',\n  };\n}\n\nexport function tickTimer(state) {\n  if (state.status !== 'running') {\n    return { ...state };\n  }\n  const nextRemaining = state.remainingSeconds - 1;\n  if (nextRemaining <= 0) {\n    return {\n      ...state,\n      remainingSeconds: 0,\n      status: 'done',\n      message: 'Take the bag out',\n    };\n  }\n  return {\n    ...state,\n    remainingSeconds: nextRemaining,\n  };\n}\n\nexport function formatTime(seconds) {\n  const clamped = Math.max(0, Math.floor(seconds));\n  const minutes = Math.floor(clamped / 60);\n  const secs = clamped % 60;\n  return `${minutes}:${String(secs).padStart(2, '0')}`;\n}\n",
+  "index.html": "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <title>Tea Timer</title>\n  <link rel=\"stylesheet\" href=\"styles.css\">\n</head>\n<body>\n  <main class=\"tea-counter\" aria-label=\"Tea steep timer\">\n    <header class=\"header\">\n      <h1 class=\"title\">Tea Timer</h1>\n      <p class=\"subtitle\">Select a tea and start the steep.</p>\n    </header>\n\n    <div class=\"tea-selector\" role=\"group\" aria-label=\"Tea type\">\n      <button type=\"button\" id=\"tea-green\" class=\"tea-btn\" aria-pressed=\"false\">\n        <span class=\"tea-name\">Green</span>\n        <span class=\"tea-duration\">3:00</span>\n      </button>\n      <button type=\"button\" id=\"tea-black\" class=\"tea-btn\" aria-pressed=\"false\">\n        <span class=\"tea-name\">Black</span>\n        <span class=\"tea-duration\">4:00</span>\n      </button>\n      <button type=\"button\" id=\"tea-herbal\" class=\"tea-btn\" aria-pressed=\"false\">\n        <span class=\"tea-name\">Herbal</span>\n        <span class=\"tea-duration\">5:00</span>\n      </button>\n    </div>\n\n    <div class=\"dial-wrapper\">\n      <svg id=\"progress-bar\" class=\"progress-ring\" viewBox=\"0 0 240 240\" role=\"status\" aria-label=\"Steep progress\">\n        <circle class=\"progress-track\" cx=\"120\" cy=\"120\" r=\"108\" fill=\"none\" stroke-width=\"4\" />\n        <circle id=\"progress-ring-fill\" class=\"progress-fill\" cx=\"120\" cy=\"120\" r=\"108\" fill=\"none\" stroke-width=\"5\" stroke-linecap=\"round\" />\n      </svg>\n      <div class=\"dial-content\">\n        <div id=\"time-display\" class=\"time-display\" role=\"status\" aria-live=\"off\">3:00</div>\n      </div>\n    </div>\n\n    <p id=\"timer-message\" class=\"timer-message\" role=\"status\" aria-live=\"polite\" hidden></p>\n\n    <div class=\"controls\">\n      <button type=\"button\" id=\"start-btn\" class=\"btn btn-primary\">Start</button>\n      <button type=\"button\" id=\"pause-btn\" class=\"btn btn-primary\" hidden>Pause</button>\n      <button type=\"button\" id=\"resume-btn\" class=\"btn btn-primary\" hidden>Resume</button>\n      <button type=\"button\" id=\"reset-btn\" class=\"btn btn-secondary\">Start over</button>\n    </div>\n  </main>\n\n  <script type=\"module\" src=\"src/main.js\"></script>\n</body>\n</html>\n",
+  "styles.css": ":root {\n  --bg-washi: #F4EFE6;\n  --surface-paper: #FAF7F2;\n  --ink-charcoal: #2B2A26;\n  --ink-muted: #5C584F;\n  --border-clay: #D6CFC2;\n  --accent-green: #4D6E56;\n  --accent-green-hover: #3E5A46;\n  --accent-black: #8C5A2B;\n  --accent-herbal: #9E5E6B;\n  --ring-color: var(--accent-green);\n  --font-serif: Georgia, 'Iowan Old Style', 'Palatino Linotype', serif;\n  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;\n}\n\n*,\n*::before,\n*::after {\n  box-sizing: border-box;\n}\n\n[hidden] {\n  display: none !important;\n}\n\nbody {\n  margin: 0;\n  min-height: 100vh;\n  background-color: var(--bg-washi);\n  color: var(--ink-charcoal);\n  font-family: var(--font-sans);\n  line-height: 1.5;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 24px 16px;\n}\n\n.tea-counter {\n  width: 100%;\n  max-width: 420px;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 28px;\n  text-align: center;\n}\n\n.header {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.title {\n  margin: 0;\n  font-family: var(--font-serif);\n  font-size: clamp(1.75rem, 5vw, 2.25rem);\n  font-weight: 400;\n  letter-spacing: 0.02em;\n  color: var(--ink-charcoal);\n}\n\n.subtitle {\n  margin: 0;\n  font-size: 0.95rem;\n  color: var(--ink-muted);\n}\n\n.tea-selector {\n  width: 100%;\n  display: grid;\n  grid-template-columns: repeat(3, 1fr);\n  gap: 10px;\n}\n\n.tea-btn {\n  min-height: 60px;\n  padding: 10px 8px;\n  border: 1px solid var(--border-clay);\n  border-radius: 10px;\n  background-color: var(--surface-paper);\n  color: var(--ink-charcoal);\n  font-family: var(--font-serif);\n  cursor: pointer;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 2px;\n  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 120ms ease;\n}\n\n.tea-btn:hover {\n  border-color: var(--ink-muted);\n}\n\n.tea-btn:active {\n  transform: translateY(1px);\n}\n\n.tea-btn:focus-visible {\n  outline: 2px solid var(--accent-green);\n  outline-offset: 2px;\n}\n\n.tea-btn.active {\n  background-color: var(--ring-color);\n  border-color: var(--ring-color);\n  color: #FAF7F2;\n}\n\n.tea-name {\n  font-size: 1.05rem;\n  font-weight: 600;\n}\n\n.tea-duration {\n  font-family: var(--font-sans);\n  font-size: 0.8rem;\n  font-variant-numeric: tabular-nums;\n  opacity: 0.85;\n}\n\n.dial-wrapper {\n  position: relative;\n  width: min(240px, 72vw);\n  aspect-ratio: 1 / 1;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n}\n\n.progress-ring {\n  width: 100%;\n  height: 100%;\n  transform: rotate(-90deg);\n}\n\n.progress-track {\n  stroke: var(--border-clay);\n}\n\n.progress-fill {\n  stroke: var(--ring-color);\n  transition: stroke-dashoffset 250ms linear, stroke 300ms ease;\n}\n\n.dial-content {\n  position: absolute;\n  inset: 0;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  pointer-events: none;\n}\n\n.time-display {\n  font-family: var(--font-sans);\n  font-size: clamp(2.8rem, 12vw, 3.6rem);\n  font-weight: 300;\n  font-variant-numeric: tabular-nums;\n  letter-spacing: 0.03em;\n  color: var(--ink-charcoal);\n}\n\n.timer-message {\n  margin: 0;\n  padding: 10px 20px;\n  border-radius: 999px;\n  background-color: var(--surface-paper);\n  border: 1px solid var(--ring-color);\n  color: var(--ink-charcoal);\n  font-family: var(--font-serif);\n  font-size: 1.1rem;\n  font-weight: 600;\n}\n\n.controls {\n  width: 100%;\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: center;\n  gap: 12px;\n}\n\n.btn {\n  min-width: 124px;\n  min-height: 46px;\n  padding: 10px 22px;\n  border-radius: 999px;\n  font-family: var(--font-sans);\n  font-size: 0.98rem;\n  font-weight: 500;\n  cursor: pointer;\n  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 120ms ease;\n}\n\n.btn:active {\n  transform: translateY(1px);\n}\n\n.btn:focus-visible {\n  outline: 2px solid var(--ink-charcoal);\n  outline-offset: 2px;\n}\n\n.btn-primary {\n  background-color: var(--accent-green);\n  border: 1px solid var(--accent-green);\n  color: #FAF7F2;\n}\n\n.btn-primary:hover {\n  background-color: var(--accent-green-hover);\n  border-color: var(--accent-green-hover);\n}\n\n.btn-secondary {\n  background-color: transparent;\n  border: 1px solid var(--border-clay);\n  color: var(--ink-charcoal);\n}\n\n.btn-secondary:hover {\n  border-color: var(--ink-muted);\n  background-color: var(--surface-paper);\n}\n\n.tea-counter[data-tea=\"green\"] {\n  --ring-color: var(--accent-green);\n}\n\n.tea-counter[data-tea=\"black\"] {\n  --ring-color: var(--accent-black);\n}\n\n.tea-counter[data-tea=\"herbal\"] {\n  --ring-color: var(--accent-herbal);\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .tea-btn,\n  .btn,\n  .progress-fill {\n    transition: none;\n  }\n}\n",
+  "src/main.js": "import {\n  createTimerState,\n  selectTea,\n  startTimer,\n  pauseTimer,\n  resumeTimer,\n  resetTimer,\n  tickTimer,\n  formatTime,\n} from './timer.js';\n\nconst RING_RADIUS = 108;\nconst RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;\n\nconst container = document.querySelector('.tea-counter');\nconst teaButtons = {\n  green: document.getElementById('tea-green'),\n  black: document.getElementById('tea-black'),\n  herbal: document.getElementById('tea-herbal'),\n};\nconst timeDisplay = document.getElementById('time-display');\nconst timerMessage = document.getElementById('timer-message');\nconst startBtn = document.getElementById('start-btn');\nconst pauseBtn = document.getElementById('pause-btn');\nconst resumeBtn = document.getElementById('resume-btn');\nconst resetBtn = document.getElementById('reset-btn');\nconst progressRingFill = document.getElementById('progress-ring-fill');\n\nprogressRingFill.style.strokeDasharray = `${RING_CIRCUMFERENCE}`;\nprogressRingFill.style.strokeDashoffset = '0';\n\nlet state = createTimerState();\nlet intervalId = null;\n\nfunction stopInterval() {\n  if (intervalId !== null) {\n    window.clearInterval(intervalId);\n    intervalId = null;\n  }\n}\n\nfunction startInterval() {\n  stopInterval();\n  intervalId = window.setInterval(() => {\n    state = tickTimer(state);\n    if (state.status !== 'running') {\n      stopInterval();\n    }\n    render();\n  }, 1000);\n}\n\nfunction render() {\n  if (state.tea) {\n    container.dataset.tea = state.tea;\n  } else {\n    delete container.dataset.tea;\n  }\n\n  for (const [key, button] of Object.entries(teaButtons)) {\n    const isActive = state.tea === key;\n    button.classList.toggle('active', isActive);\n    button.setAttribute('aria-pressed', isActive ? 'true' : 'false');\n  }\n\n  timeDisplay.textContent = formatTime(state.remainingSeconds);\n\n  const fraction = state.durationSeconds > 0 ? state.remainingSeconds / state.durationSeconds : 0;\n  const dashOffset = RING_CIRCUMFERENCE * (1 - fraction);\n  progressRingFill.style.strokeDashoffset = `${dashOffset}`;\n\n  if (state.status === 'done' && state.message) {\n    timerMessage.textContent = state.message;\n    timerMessage.hidden = false;\n  } else {\n    timerMessage.textContent = '';\n    timerMessage.hidden = true;\n  }\n\n  startBtn.hidden = state.status !== 'idle' && state.status !== 'done';\n  pauseBtn.hidden = state.status !== 'running';\n  resumeBtn.hidden = state.status !== 'paused';\n}\n\nfor (const [tea, button] of Object.entries(teaButtons)) {\n  button.addEventListener('click', () => {\n    stopInterval();\n    state = selectTea(state, tea);\n    render();\n  });\n}\n\nstartBtn.addEventListener('click', () => {\n  state = startTimer(state);\n  render();\n  startInterval();\n  pauseBtn.focus();\n});\n\npauseBtn.addEventListener('click', () => {\n  if (state.status !== 'running') {\n    return;\n  }\n  stopInterval();\n  state = pauseTimer(state);\n  render();\n  resumeBtn.focus();\n});\n\nresumeBtn.addEventListener('click', () => {\n  if (state.status !== 'paused') {\n    return;\n  }\n  state = resumeTimer(state);\n  render();\n  startInterval();\n  pauseBtn.focus();\n});\n\nresetBtn.addEventListener('click', () => {\n  stopInterval();\n  state = resetTimer(state);\n  render();\n  startBtn.focus();\n});\n\nrender();\n"
+ }
+}

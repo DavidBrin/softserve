@@ -167,7 +167,7 @@ const deep = (n) => deep(n + 1) + 1; $("deep").onclick = () => deep(0);`);
     [{ do: "type", target: "edit", text: "abc" }, { do: "click", target: "other" }, { do: "expectText", target: "out", contains: "saved abc then other" }],
     [{ do: "expectHidden", target: "dlg" }, { do: "click", target: "open" }, { do: "expectVisible", target: "dlg" }, { do: "press", target: "dlg", key: "Escape" }, { do: "expectHidden", target: "dlg" }],
     [{ do: "click", target: "deep" }, { do: "expectText", target: "out", contains: "x" }],
-    [{ do: "click", target: "off" }, { do: "expectNoText", target: "out", contains: "impossible" }, { do: "click", target: "tick" }, { do: "expectText", target: "out", contains: "ticked" }, { do: "expectValue", target: "tick", equals: "true" }],
+    [{ do: "click", target: "off" }, { do: "expectNoText", target: "out", contains: "impossible" }, { do: "click", target: "tick" }, { do: "expectText", target: "out", contains: "ticked" }, { do: "expectNoText", target: "out", contains: "tick" }, { do: "expectValue", target: "tick", equals: "true" }],
   ]);
   expect(brief(r)).toEqual(["boot:start pass", "ui:c1 pass", "ui:c2 pass", "ui:c3 fail throw", "ui:c4 pass"]);
   expect(r[3]!.detail).toContain("RangeError: Maximum call stack size exceeded");

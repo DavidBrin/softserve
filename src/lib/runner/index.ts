@@ -1,3 +1,4 @@
+import { containsWords } from "./words";
 import type { CheckResult, CliCheck, CliRun, FileMap, Kind, Plan, Runner, UiCheck } from "@/lib/types";
 import { inspectWeb as realInspectWeb } from "@/lib/gates";
 import { buildPage, singleFile, type Page } from "./document";
@@ -252,7 +253,7 @@ export function createRunner(options: RunnerOptions = {}): Runner {
     if (got.cause === "timeout") return { cause: "timeout", problem: "It did not finish. See the end of stderr." };
     const wrong = [
       ...want.stdoutContains.filter((t) => !got.stdout.includes(t)).map((t) => `stdout does not contain ${JSON.stringify(t)}`),
-      ...(want.stdoutLacks ?? []).filter((t) => got.stdout.includes(t)).map((t) => `stdout contains ${JSON.stringify(t)}, which must not be printed`),
+      ...(want.stdoutLacks ?? []).filter((t) => containsWords(got.stdout, t)).map((t) => `stdout contains ${JSON.stringify(t)}, which must not be printed`),
       ...want.stderrContains.filter((t) => !got.stderr.includes(t)).map((t) => `stderr does not contain ${JSON.stringify(t)}`),
     ];
     if (want.exitCode !== null && want.exitCode !== got.code) wrong.push(`the exit code is ${got.code}, expected ${want.exitCode}`);

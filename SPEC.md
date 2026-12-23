@@ -109,7 +109,7 @@ An `<iframe sandbox="allow-scripts allow-forms">` with `srcdoc`, never `allow-sa
 - **Loop guard.** acorn adds a guard to every loop. It counts continuous synchronous time and throws after 2 s; the clock resets after every `await`, `yield` and `for await` step. Python relies on the worker being terminated.
 - Limits: unit tests 10 s, python 40 s plus loading, one UI check 15 s.
 - Stand-ins: `localStorage`, `sessionStorage`, `alert`, `confirm` (true), `prompt` (its default or "").
-- `ui()` returns `boot:start` first, even with no checks: no uncaught error, something visible. `expect*` polls for up to 1 s. `type` sets the value and fires `input` and `change`. `press` Enter in a form field submits the form unless keydown was cancelled; Enter or Space on a button clicks it.
+- `ui()` returns `boot:start` first, even with no checks: no uncaught error, something visible. `expect*` polls for up to 1 s. What must not appear is matched as whole words, so "age" does not match "average". `type` sets the value and fires `input` and `change`. `press` Enter in a form field submits the form unless keydown was cancelled; Enter or Space on a button clicks it.
 - Results arrive by `postMessage`, accepted only from that frame with that run's nonce.
 
 ## 7. Interface

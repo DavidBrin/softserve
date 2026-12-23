@@ -275,6 +275,18 @@ const act = async (s, fn) => {
 };
 const look = (s, gone, test) => poll(() => { const f = find(s); if (f.fatal) return f.missing; if (!f.el) return gone ? null : f.missing; return test(f.el) });
 const has = (el, t) => shown(el) && texts(el).some((x) => x.includes(squash(t)));
+// Whole words only, for what must not appear. Same rule as words.ts, which is unit tested.
+const letter = /[\p{L}\p{N}_]/u;
+const hasWords = (el, t) => {
+  const part = squash(t);
+  return !!part && shown(el) && texts(el).some((x) => {
+    for (let i = x.indexOf(part); i >= 0; i = x.indexOf(part, i + 1)) {
+      const end = i + part.length;
+      if (!(i > 0 && letter.test(x[i - 1]) && letter.test(part[0])) && !(end < x.length && letter.test(x[end]) && letter.test(part[part.length - 1]))) return true;
+    }
+    return false;
+  });
+};
 const STEPS = {
   click: (s) => act(s, click),
   type: (s) => act(s, (el) => {
@@ -294,7 +306,7 @@ const STEPS = {
   }),
   press: (s) => act(s, (el) => press(el, s.key)),
   expectText: (s) => look(s, false, (el) => has(el, s.contains) ? null : (shown(el) ? "" : name(s) + " is hidden or empty, and ") + textNow(el)),
-  expectNoText: (s) => look(s, true, (el) => has(el, s.contains) ? textNow(el) : null),
+  expectNoText: (s) => look(s, true, (el) => hasWords(el, s.contains) ? textNow(el) : null),
   expectValue: (s) => look(s, false, (el) => valueOf(el) === s.equals || (isTick(el) && s.equals === (el.checked ? "checked" : "")) ? null : "its value is " + q(cut(valueOf(el), 300))),
   expectVisible: (s) => look(s, false, (el) => shown(el) ? null : name(s) + " is hidden or has no size. It is: " + markup(el, 200)),
   expectHidden: (s) => look(s, true, (el) => shown(el) ? name(s) + " is visible. It is: " + markup(el, 200) : null),
