@@ -125,10 +125,11 @@ export function App({ create }: { create: () => UiDeps }) {
     setSaid(`${zipName(r)} downloaded.`);
   }
 
-  /** Rejects only when another tab is already working on this build. */
+  /** The engine refuses only when another tab is already working on this build. */
+  const refused = (e: unknown) => { if (e instanceof RunElsewhereError) setElsewhere(true); else throw e; };
   function resume(from?: RunState) {
     setElsewhere(false);
-    deps?.engine.resume(from).catch((e: unknown) => { if (e instanceof RunElsewhereError) setElsewhere(true); });
+    deps?.engine.resume(from).catch(refused);
   }
 
   async function act(a: Action) {
@@ -138,7 +139,7 @@ export function App({ create }: { create: () => UiDeps }) {
     if (a === "continue") resume(run ? undefined : shown);
     if (a === "restart") reset(EMPTY);
     if (a === "edit") reset(original(shown));
-    if (a === "download") { await deps.engine.finishNow(); download(deps.engine.state()); }
+    if (a === "download") { setElsewhere(false); await deps.engine.finishNow().then(() => download(deps.engine.state()), refused); }
   }
 
   return (
@@ -160,7 +161,7 @@ export function App({ create }: { create: () => UiDeps }) {
             <Request run={shown} />
             <SpecReply run={shown} verdict={verdict} />
             {now && <><Notice now={now} retryIn={retryIn} onAction={(a) => void act(a)} /><Log run={shown} /></>}
-            {!now && shown.status === "asking" && shown.spec && <Questions key={shown.id} questions={shown.spec.questions} onAnswer={(answers) => void deps.engine.answer(answers)} />}
+            {!now && shown.status === "asking" && shown.spec && <Questions key={shown.id} questions={shown.spec.questions} onAnswer={(answers) => deps.engine.answer(answers).catch(refused)} />}
             {!now && shown.status === "running" && <Building run={shown} live={live} />}
             {shown.status === "done" && verdict && (
               <Result key={shown.id} deps={deps} run={shown} verdict={verdict} takeFocus={loaded.current !== shown.id} onDownload={() => download(shown)}
