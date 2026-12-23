@@ -26,7 +26,7 @@ export function makeTests(kind: Kind = "web"): TestSuite {
     ? { files: { "tests/add.test.js": 'test("R1 adds"); test("R2 zero");' }, ui: [{ name: "shows total", requirement: "R3", steps: [{ do: "click", target: "go" }] }], cli: [] }
     : { files: { "tests/test_add.py": "def test_R1_adds(self): pass\ndef test_R2_zero(self): pass" }, ui: [], cli: [{ name: "prints total", requirement: "R3", files: {}, runs: [] }] };
 }
-const UNIT = /(?:test\("(R\d+) ([^"]*)"\)|def test_(R\d+)_(\w+))/g;
+const UNIT = /(?:test\("(R\d+) ([^"]*)"|def test_(R\d+)_(\w+))/g;
 
 const parse = (raw: string) => { try { return JSON.parse(raw); } catch { return { problems: ["unreadable"] }; } };
 const gate = (raw: string) => { const j = parse(raw); return { value: j.value ?? null, problems: j.problems ?? [], notes: j.notes ?? [] }; };

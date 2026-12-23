@@ -16,7 +16,8 @@ export const buildStep: Step = async (s0, io) => {
   const arrived = write.filter((path) => Object.hasOwn(parsed.files, path) && !parsed.truncated.includes(path));
   const candidates: FileMap = { ...p.candidates };
   for (const path of arrived) candidates[path] = parsed.files[path]!;
-  const missing = write.filter((path) => !arrived.includes(path)).map((path) => `${path}: ${parsed.truncated.includes(path) || a.truncated ? "was cut off" : "did not arrive"}`);
+  const unexplained = write.filter((path) => !arrived.includes(path) && !parsed.problems.some((text) => text.includes(path)));
+  const missing = unexplained.map((path) => `${path}: ${parsed.truncated.includes(path) || a.truncated ? "was cut off" : "did not arrive"}`);
   return patch(a.state, { step: "checkBatch", candidates, arrived, problems: [...missing, ...parsed.problems], lastModel: a.model });
 };
 

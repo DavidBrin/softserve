@@ -1,5 +1,4 @@
 import type { CheckResult, Gate, RunState, TestSuite } from "../../types";
-import { htmlShell, silentMain } from "../shell";
 import { ATTEMPTS, enter, guarded, hashSuite, isLast, outOfCalls, patch, plural, reject, sentence, type EngineState, type KnownTest, type Step, type StepIO } from "../state";
 
 const EMPTY: TestSuite = { files: {}, ui: [], cli: [] };
@@ -41,8 +40,8 @@ export const redCheckStep: Step = async (s0, io) => {
   const hollow = new Set<string>();
   const known = new Map<string, KnownTest>();
 
+  const stubs = gates.makeStubs(plan, spec.kind);
   if (Object.keys(tests.files).length) {
-    const stubs = gates.makeStubs(plan, spec.kind);
     const throwing = await io.wait(runner.unit(spec.kind, stubs.throwing, tests.files));
     const sentinel = await io.wait(runner.unit(spec.kind, stubs.sentinel, tests.files));
     const alsoPass = passing(sentinel);
@@ -51,8 +50,8 @@ export const redCheckStep: Step = async (s0, io) => {
       if (r.cause !== "load") known.set(r.id, { id: r.id, name: r.name, requirement: r.requirement, file: r.file });
     }
   }
-  if (spec.kind === "web" && tests.ui.length) for (const id of passing(await io.wait(runner.ui(htmlShell(plan), tests.ui)), "ui")) hollow.add(id);
-  if (spec.kind === "python" && tests.cli.length) for (const id of passing(await io.wait(runner.cli(silentMain(), tests.cli)), "cli")) hollow.add(id);
+  if (spec.kind === "web" && tests.ui.length) for (const id of passing(await io.wait(runner.ui(stubs.throwing, tests.ui)), "ui")) hollow.add(id);
+  if (spec.kind === "python" && tests.cli.length) for (const id of passing(await io.wait(runner.cli(stubs.throwing, tests.cli)), "cli")) hollow.add(id);
 
   const excluded: RunState["excluded"] = [...hollow].map((id) => ({ id, why: "hollow", reason: "It passes even when nothing is implemented." }));
   let s: EngineState = { ...s0, stage: "tests", excluded };

@@ -1,4 +1,4 @@
-import type { FileMap, ParsedRepair, TestSuite } from "../../types";
+import type { ParsedRepair, TestSuite } from "../../types";
 import { settle, stopForCalls } from "../settle";
 import { brief, failuresOf, guarded, mayStartRound, outOfCalls, patch, REPAIR_ROUNDS, sameFiles, sentence, type EngineState, type Step, type StepIO } from "../state";
 
@@ -13,10 +13,8 @@ export const repairStep: Step = async (s0, io) => {
     { spec, plan, files: s0.files, tests, failures, findings, previousAttempt: p.previousAttempt, problems: p.problems }, last);
 
   const repair = guarded<ParsedRepair>(() => gates.parseRepair(a.text), (m) => ({ rootCause: "", files: {}, edits: [], disputes: [], truncated: [], problems: [m] }));
-  const whole: FileMap = { ...repair.files };
-  for (const path of repair.truncated) delete whole[path];
-  const applied = guarded(() => gates.applyRepair(s0.files, { ...repair, files: whole }, plan), (m) => ({ files: s0.files, problems: [m] }));
-  const problems = [...repair.problems, ...repair.truncated.map((path) => `${path}: was cut off, so it was not used`), ...applied.problems];
+  const applied = guarded(() => gates.applyRepair(s0.files, repair, plan), (m) => ({ files: s0.files, problems: [m] }));
+  const problems = [...repair.problems, ...applied.problems];
   const moved = !sameFiles(applied.files, s0.files);
   const changed = Object.keys(applied.files).filter((path) => applied.files[path] !== s0.files[path]);
 

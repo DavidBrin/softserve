@@ -107,6 +107,8 @@ function report(s: RunState): string {
     s.excluded.length ? table(["Test", "Why", "Reason"], s.excluded.map((e) => [e.id, e.why === "hollow" ? "proves nothing" : "contradicts the spec", e.reason])) : "None.",
     testNotes.length > 0 && "## Notes on the tests",
     testNotes.length > 0 && list(testNotes, ""),
+    "## Edge cases",
+    spec?.edgeCases.length ? `The tests were asked to cover these. Which of them a test really exercises was not recorded.\n\n${table(["Input", "Expected"], spec.edgeCases.map((e) => [e.input, e.expected]))}` : "None listed.",
     "## Review",
     s.reviewed ? "A separate model call read the finished code once." : "The code was not reviewed.",
     s.reviewed && (s.findings.length ? `Open findings:\n\n${findings(s.findings)}` : addressed.length ? "No other findings are open." : "It reported no findings that could be confirmed in the code."),
