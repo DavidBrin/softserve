@@ -53,6 +53,12 @@ describe("changing a finished version", () => {
     await reloaded.undo(saved);
     expect(reloaded.state()).toMatchObject({ id: w.first.id, status: "done" });
   });
+  it("tells the model what was already failing, and says so when there was nothing to change", async () => {
+    const w = await finished({ build: [(p) => ({ files: Object.fromEntries(p.write.map((f: string) => [f, `REAL ${f} ${f === "src/add.js" ? "FAIL(boot:start)" : ""}`])) })], repair: three({ files: {} }), edit: three({ files: {} }) });
+    await w.engine.edit("fix the thing that fails", null);
+    for (const c of w.model.calls.filter((x) => x.role === "change" || x.role === "edit")) expect(c.payload.known).toEqual(['Failing check "start": expected 3, got 4']);
+    expect(w.s().error).toContain("may already do this");
+  });
   it("skips new checks when no requirement changes", async () => {
     const w = await finished();
     const { spec, plan } = w.s();

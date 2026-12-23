@@ -76,14 +76,15 @@ node scripts/live.mjs http://localhost:3400 /tmp/out tea   # one real build; use
 
 On 22 December 2026:
 
-- 286 unit tests, and 170 browser tests in Chromium and WebKit. Five of those (run in each browser) drive whole builds or changes from recorded model answers.
-- Ten real builds with Gemini over three rounds, three of them on the live site: a tea timer, a habit tracker, a CSV summary (each built more than once), a snake game, a recipe scaler and a notes tool. All ten finished, in 59 to 125 seconds, with 5 to 8 model calls each.
-- Eight real changes to four of those programs. Six finished, in 24 to 72 seconds with 3 to 7 calls, every counted check passing and no earlier check broken. The other two were cut off by the site's own limit per address, because several ran at once.
+- 287 unit tests, and 170 browser tests in Chromium and WebKit. Five of those (run in each browser) drive whole builds or changes from recorded model answers.
+- For the first version, ten real builds with Gemini over three rounds, three of them on the live site: a tea timer, a habit tracker, a CSV summary (each built more than once), a snake game, a recipe scaler and a notes tool. All ten finished, in 59 to 125 seconds, with 5 to 8 model calls each.
+- Twelve real changes to five of those programs. Eight finished, in 24 to 79 seconds with 3 to 8 calls; no earlier check broke, and seven of the eight ended with every counted check passing. One impossible request was refused with the reason. One failed because it asked for something the program already had, which the page now says. Two were cut off by the site's own limit per address, because several ran at once.
+- Eight more builds, made to have something to change, took 35 to 151 seconds. One of them ended with two checks failing, and a change asking for a fix repaired it.
 - Nine of the ten builds ended with every counted check passing. The other failed one check because of a fault in softserve, since fixed (D12 in [DECISIONS.md](DECISIONS.md)).
 - The downloaded folders' own tests pass outside softserve, for every build where they were run.
 - Three builds ended with serious review findings still open, which the result page and the report say.
 
-Ten builds and eight changes of six small programs is a small sample. It shows that the process works, not how often it will.
+Six small programs are a small sample. It shows that the process works, not how often it will.
 
 ## Known gaps
 

@@ -27,7 +27,7 @@ the complete contents of a new file
 - FILE is for new files, and for a file where most lines change. It holds every line. Never give both EDIT and FILE for one path.
 - Touch only planned files.`;
 
-export function editPrompt({ request, summary, spec, plan, files, write, restyle, problems }: StepPayloads["edit"]): Prompt {
+export function editPrompt({ request, summary, spec, plan, files, write, restyle, known, problems }: StepPayloads["edit"]): Prompt {
   const fresh = write.filter((p) => !Object.hasOwn(files, p));
   const old = write.filter((p) => Object.hasOwn(files, p));
   return {
@@ -35,6 +35,7 @@ export function editPrompt({ request, summary, spec, plan, files, write, restyle
     user: join(
       renderSpec(spec), renderPlan(plan), restyle && spec.kind === "web" && lookBlock(plan.visualDirection),
       block("current_files", renderFiles(files)),
+      known.length > 0 && `Wrong before this change. Fix the ones the change is about:\n${block("known_problems", known.join("\n"))}`,
       block("change", `${summary}\n\nIn the owner's words:\n${request}`),
       old.length > 0 && `Expected to need edits: ${old.join(", ")}`,
       fresh.length > 0 && `New files to write: ${fresh.join(", ")}`,

@@ -89,8 +89,8 @@ const PAYLOADS = {
   }),
   judge: z.object({ spec, plan, test: text(100_000), claim: clip(4_000), problems }),
   review: z.object({ spec, plan, files: fileMap, results: clipList(result, 150), problems }),
-  change: z.object({ request: changeRequest, spec, plan, files: fileMap, problems }),
-  edit: z.object({ request: changeRequest, summary: clip(4_000), spec, plan, files: fileMap, write: z.array(path).max(20), restyle: z.boolean(), problems }),
+  change: z.object({ request: changeRequest, spec, plan, files: fileMap, known: problems, problems }),
+  edit: z.object({ request: changeRequest, summary: clip(4_000), spec, plan, files: fileMap, write: z.array(path).max(20), restyle: z.boolean(), known: problems, problems }),
 } satisfies { [R in Role]: z.ZodType<StepPayloads[R]> };
 
 const envelope = z.object({

@@ -34,7 +34,7 @@ const CHANGES = {
   csv: ["Add an option --top N that shows only the N largest categories"],
   snake: ["Add a pause button and make the snake start slower"],
   recipe: ["Add a button that copies the scaled ingredients as text"],
-  notes: ["Let me search the notes"],
+  notes: ["Let me edit the text of a note by its number"],
 };
 const withChanges = process.env.CHANGES !== "0";
 

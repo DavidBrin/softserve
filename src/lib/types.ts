@@ -103,10 +103,10 @@ export interface StepPayloads {
   repair: { spec: Spec; plan: Plan; files: FileMap; tests: TestSuite; failures: CheckResult[]; findings: Finding[]; previousAttempt: string; problems: string[] };
   judge: { spec: Spec; plan: Plan; test: string; claim: string; problems: string[] };
   review: { spec: Spec; plan: Plan; files: FileMap; results: CheckResult[]; problems: string[] };
-  /** the small edit spec for a finished program */
-  change: { request: string; spec: Spec; plan: Plan; files: FileMap; problems: string[] };
+  /** the small edit spec for a finished program. known = its failing checks and open findings, since many changes ask to fix one */
+  change: { request: string; spec: Spec; plan: Plan; files: FileMap; known: string[]; problems: string[] };
   /** spec and plan already describe the program after the change */
-  edit: { request: string; summary: string; spec: Spec; plan: Plan; files: FileMap; write: string[]; restyle: boolean; problems: string[] };
+  edit: { request: string; summary: string; spec: Spec; plan: Plan; files: FileMap; write: string[]; restyle: boolean; known: string[]; problems: string[] };
 }
 export interface StepUsage { model: string; inputTokens: number; outputTokens: number; ms: number }
 export interface StepResult { text: string; truncated: boolean; usage: StepUsage }

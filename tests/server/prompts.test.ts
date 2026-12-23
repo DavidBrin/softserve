@@ -15,8 +15,8 @@ const payloads: StepPayloads = {
   repair: { spec, plan, files: { "src/guests.js": "CURRENT" }, tests, failures: [failure], findings: [], previousAttempt: "", problems: [] },
   judge: { spec, plan, test: "THE TEST", claim: "THE CLAIM", problems: [] },
   review: { spec, plan, files: { "src/guests.js": "CURRENT" }, results: [failure], problems: [] },
-  change: { request: "sort by name", spec, plan, files: { "src/guests.js": "CURRENT" }, problems: [] },
-  edit: { request: "sort by name", summary: "Sorts.", spec, plan, files: { "src/guests.js": "CURRENT" }, write: ["src/guests.js", "src/sort.js"], restyle: false, problems: [] },
+  change: { request: "sort by name", spec, plan, files: { "src/guests.js": "CURRENT" }, known: [], problems: [] },
+  edit: { request: "sort by name", summary: "Sorts.", spec, plan, files: { "src/guests.js": "CURRENT" }, write: ["src/guests.js", "src/sort.js"], restyle: false, known: [], problems: [] },
 };
 
 describe("prompts", () => {
@@ -70,6 +70,8 @@ describe("prompts", () => {
     expect(user).toContain("CURRENT");
     expect(user).toContain("Sorts.\n\nIn the owner's words:\nsort by name");
     expect(user).toContain("New files to write: src/sort.js");
+    expect(user).not.toContain("<known_problems>");
+    for (const role of ["change", "edit"] as const) expect(promptFor(role, { ...payloads[role], known: ["Failing check A"] } as never).user).toContain("Failing check A");
     expect(user).not.toContain("Start styles.css with exactly");
     expect(promptFor("edit", { ...payloads.edit, plan: { ...plan, visualDirection: "ledger. Rows." }, restyle: true }).user).toContain("Start styles.css with exactly");
     expect(promptFor("review", { ...payloads.review, spec: { ...spec, changes: [{ request: "x", summary: "Names sort A to Z." }] } }).user).toContain("Names sort A to Z.");

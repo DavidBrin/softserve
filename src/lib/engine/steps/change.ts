@@ -1,7 +1,14 @@
 import type { Change, Gate, ParsedRepair } from "../../types";
-import { ATTEMPTS, brief, enter, fail, guarded, hashSuite, isLast, outOfCalls, patch, plural, reject, sameFiles, sentence, type Step } from "../state";
+import { deliveredResults } from "../verdict";
+import { ATTEMPTS, brief, enter, fail, failuresOf, guarded, hashSuite, isLast, outOfCalls, patch, plural, reject, sameFiles, sentence, type EngineState, type Step } from "../state";
 
 const NO_CALLS = "The change reached its limit of model calls before it was finished.";
+/** What was already wrong before the change, so that "fix it" has something to go on. */
+function known(s: EngineState): string[] {
+  const old = s.previous;
+  if (!old) return [];
+  return [...failuresOf(deliveredResults(old)).map((r) => `Failing check "${r.name}"${r.requirement ? ` (${r.requirement})` : ""}: ${r.detail}`), ...old.findings.map((f) => `Review of ${f.file}: ${f.problem} ${f.failure}`)].slice(0, 20);
+}
 const lookOf = (direction: string) => /^\W*(\w+)/.exec(direction)?.[1]?.toLowerCase() ?? "";
 
 /** One call takes the place of spec and plan: it says only what differs, and code merges that in. */
@@ -9,7 +16,7 @@ export const changeStep: Step = async (s0, io) => {
   if (outOfCalls(s0)) return fail(s0, NO_CALLS);
   const { gates } = io.deps;
   const spec = s0.spec!, plan = s0.plan!;
-  const a = await io.call({ ...s0, stage: "spec" }, "change", { request: s0.request, spec, plan, files: s0.files, problems: s0.progress.problems }, isLast(s0));
+  const a = await io.call({ ...s0, stage: "spec" }, "change", { request: s0.request, spec, plan, files: s0.files, known: known(s0), problems: s0.progress.problems }, isLast(s0));
   const gate = guarded<Gate<Change>>(() => gates.checkChange(a.text, s0.request, spec, plan), (m) => ({ value: null, problems: [m], notes: [] }));
   if (!gate.value || gate.problems.length) {
     const s = reject(a.state, io, "Change", a.truncated ? ["The answer was cut off before it finished. Make it shorter", ...gate.problems] : gate.problems, a.model);
@@ -39,13 +46,14 @@ export const editStep: Step = async (s0, io) => {
   const { gates, runner } = io.deps;
   const spec = s0.spec!, plan = s0.plan!, edit = s0.edit!, before = s0.previous!;
   const a = await io.call({ ...s0, stage: "build" }, "edit",
-    { request: s0.request, summary: edit.summary, spec, plan, files: s0.files, write: edit.files, restyle: !!edit.restyle, problems: s0.progress.problems }, isLast(s0));
+    { request: s0.request, summary: edit.summary, spec, plan, files: s0.files, write: edit.files, restyle: !!edit.restyle, known: known(s0), problems: s0.progress.problems }, isLast(s0));
   const parsed = guarded<ParsedRepair>(() => gates.parseRepair(a.text), (m) => ({ rootCause: "", files: {}, edits: [], disputes: [], truncated: [], problems: [m] }));
   const applied = guarded(() => gates.applyRepair(s0.files, parsed, plan), (m) => ({ files: s0.files, problems: [m] }));
   const files = applied.files;
   const problems = [...parsed.problems, ...applied.problems];
   for (const f of plan.files) if (!Object.hasOwn(files, f.path)) problems.push(`${f.path} is a new file and did not arrive; send it as a whole FILE block.`);
-  if (!problems.length && !edit.removed.length && sameFiles(files, s0.files)) problems.push("Nothing was changed. Make the change that was asked for.");
+  const idle = !problems.length && !edit.removed.length && sameFiles(files, s0.files);
+  if (idle) problems.push("Nothing was changed. Make the change that was asked for.");
 
   if (!problems.length) {
     // A fault the program already had is left to the checks and the repair rounds; only new ones block the edit.
@@ -61,6 +69,7 @@ export const editStep: Step = async (s0, io) => {
   }
   if (problems.length) {
     const s = reject({ ...a.state, stage: "build" }, io, "Edit", a.truncated ? ["The answer was cut off before it finished", ...problems] : problems, a.model);
+    if (s.progress.attempt >= ATTEMPTS && idle) return fail(s, "The AI found nothing to change, so the program may already do this. Say what you see and what you expected instead.");
     return s.progress.attempt < ATTEMPTS ? s : fail(s, `The change could not be fitted into the code after ${ATTEMPTS} attempts. ${brief(s.progress.problems)}`);
   }
   const added = Object.keys(files).filter((p) => !Object.hasOwn(s0.files, p));
