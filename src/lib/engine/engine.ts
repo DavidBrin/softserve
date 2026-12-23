@@ -1,5 +1,6 @@
-import { StepError, type Engine, type Live, type LogEntry, type Role, type RunState, type StepErrorKind, type StepPayloads } from "../types";
-import { adopt, ATTEMPTS, MAX_CALLS, newState, patch, sentence, type CallOptions, type EngineOptions, type EngineState, type Step, type StepIO, type StepName } from "./state";
+import { RunElsewhereError, StepError, type Engine, type Live, type LogEntry, type Role, type RunState, type StepErrorKind, type StepOptions, type StepPayloads } from "../types";
+import { browserLocks } from "./locks";
+import { adopt, ATTEMPTS, enter, MAX_CALLS, newState, patch, sentence, type EngineOptions, type EngineState, type Step, type StepIO, type StepName } from "./state";
 import { applyAnswers, askStep, planStep, specStep } from "./steps/spec";
 import { redCheckStep, testsStep } from "./steps/tests";
 import { buildStep, checkBatchStep } from "./steps/build";
@@ -12,7 +13,9 @@ const STEPS: Record<StepName, Step> = {
   spec: specStep, ask: askStep, plan: planStep, tests: testsStep, redCheck: redCheckStep, build: buildStep, checkBatch: checkBatchStep,
   verify: verifyStep, repair: repairStep, judge: judgeStep, review: reviewStep, package: packageStep,
 };
-const RETRY_AFTER = [10_000, 30_000, 60_000];
+/** Per step. The client has already retried a dropped connection, so that kind waits for the visitor. */
+const RETRY_AFTER = [10_000, 30_000];
+const RETRIED: StepErrorKind[] = ["busy", "rate", "server"];
 const LIVE_EVERY = 100;
 const IDLE: Live = { role: null, model: null, text: "" };
 const WROTE: Record<Role, string> = {
@@ -24,6 +27,8 @@ export function createEngine(deps: EngineOptions): Engine {
   const setTimer = deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
   const clearTimer = deps.clearTimer ?? ((h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>));
 
+  const locks = deps.locks ?? browserLocks;
+
   let current: EngineState | null = null;
   let live: Live = IDLE;
   /** The one drive allowed to change the run. Anything holding an older one is ignored. */
@@ -33,6 +38,10 @@ export function createEngine(deps: EngineOptions): Engine {
   let liveTimer: unknown = null;
   let liveDirty = false;
   let saving: Promise<unknown> = Promise.resolve();
+  /** The run that is already in the store. If it is gone from there, another tab deleted it. */
+  let stored: string | null = null;
+  let lock: { id: string; held: Promise<(() => Promise<void>) | null> } | null = null;
+  let releasing: Promise<unknown> = Promise.resolve();
   const listeners = new Set<(s: RunState | null, live: Live) => void>();
 
   function tell(fn: (s: RunState | null, live: Live) => void) {
@@ -65,10 +74,36 @@ export function createEngine(deps: EngineOptions): Engine {
     return (saving = saving.then(work).catch(() => undefined));
   }
   function commit(s: EngineState): Promise<unknown> {
-    const saved: EngineState = { ...s, updatedAt: now() };
+    const saved: EngineState = { ...s, updatedAt: Math.max(now(), s.updatedAt) };
     current = saved;
     setLive(IDLE, true);
-    return queue(() => deps.store.save(saved));
+    return queue(async () => {
+      if (stored === saved.id) {
+        const there = await deps.store.latest();
+        if (there?.id !== saved.id || there.updatedAt > saved.updatedAt) return; // deleted, replaced or overtaken by another tab
+      }
+      await deps.store.save(saved);
+      stored = saved.id;
+    });
+  }
+
+  /** Taken before a run is driven, and kept while a retry is pending. */
+  async function acquire(id: string): Promise<boolean> {
+    if (lock?.id !== id) {
+      letGo();
+      lock = { id, held: releasing.then(() => locks.hold(id)).catch(() => async () => {}) };
+    }
+    const mine = lock!;
+    const ok = await mine.held !== null;
+    if (!ok && lock === mine) lock = null;
+    return ok;
+  }
+  /** Frees the run once its last save is done. */
+  function letGo() {
+    if (!lock) return;
+    const { held } = lock;
+    lock = null;
+    releasing = Promise.all([held, saving, releasing]).then(([release]) => release?.()).catch(() => undefined);
   }
   function halt() {
     session?.abort();
@@ -99,7 +134,7 @@ export function createEngine(deps: EngineOptions): Engine {
         // Show the stage as soon as its call starts; the saved state still changes only when the step completes.
         if (current && current.stage !== s.stage) current = { ...current, stage: s.stage };
         setLive({ role, model: null, text: "" }, true);
-        const opts: CallOptions = {
+        const opts: StepOptions = {
           signal: mine.signal, strong: last,
           onModel: (model) => { if (mineStill()) setLive({ ...live, model }, true); },
           onText: (text) => { if (mineStill()) setLive({ ...live, text }, false); },
@@ -113,12 +148,37 @@ export function createEngine(deps: EngineOptions): Engine {
   }
 
   /** Takes steps until the run finishes, asks, pauses or is stopped. */
-  async function drive(from: EngineState): Promise<void> {
+  async function drive(from: EngineState, isNew = false): Promise<void> {
     halt();
     const mine = session = new AbortController();
     const io = ioFor(mine);
-    let s: EngineState = { ...from, status: "running", pauseReason: null, error: null, retryAt: null };
-    void commit(s);
+    const running = (r: EngineState): EngineState => ({ ...r, status: "running", pauseReason: null, error: null, retryAt: null });
+    let s = running(from);
+    if (isNew) void commit(s);
+    const ours = await acquire(from.id);
+    if (session !== mine) return;
+    if (!ours) {
+      session = null;
+      throw new RunElsewhereError();
+    }
+    if (!isNew) {
+      stored = from.id;
+      await saving;
+      const there = await deps.store.latest().catch(() => null);
+      if (session !== mine) return;
+      if (there?.id === from.id && there.updatedAt > from.updatedAt) {
+        // Another tab got further with this run. Go on from there.
+        const newer = adopt(there);
+        if (newer.status === "done" || newer.status === "asking" || newer.status === "failed") {
+          current = newer;
+          session = null;
+          letGo();
+          return setLive(IDLE, true);
+        }
+        s = running(newer);
+      }
+      void commit(s);
+    }
     while (session === mine && s.status === "running") {
       try {
         const next = await STEPS[s.progress.step](s, io);
@@ -131,7 +191,9 @@ export function createEngine(deps: EngineOptions): Engine {
       }
       await commit(s);
     }
-    if (session === mine) session = null;
+    if (session !== mine) return;
+    session = null;
+    if (retryTimer === null) letGo();
   }
 
   function interrupted(s: EngineState, e: unknown): EngineState {
@@ -139,11 +201,16 @@ export function createEngine(deps: EngineOptions): Engine {
     const kind: StepErrorKind = known?.kind ?? "server";
     const message = sentence(known?.message || (e instanceof Error ? e.message : String(e)) || "Something went wrong");
     if (kind === "aborted") return { ...s, status: "stopped", pauseReason: null, error: null };
+    if ((kind === "region" || kind === "blocked" || kind === "input") && s.best) {
+      // There is something to deliver, so a refusal only ends the model's part.
+      const what = s.progress.step === "review" ? "The code was not reviewed" : "Repairing stopped here";
+      return patch(enter(log(s, "note", `${what}: ${message}`), "package"), { cutOff: message });
+    }
     if (kind === "region" || kind === "blocked" || kind === "input") {
       return log({ ...s, status: "failed", pauseReason: kind, error: message }, "note", message);
     }
     const paused: EngineState = { ...s, status: "paused", pauseReason: kind, error: message };
-    const delay = kind === "quota" ? undefined : RETRY_AFTER[retries];
+    const delay = RETRIED.includes(kind) ? RETRY_AFTER[retries] : undefined;
     if (delay === undefined) return log(paused, "note", `Paused: ${message}`);
     retries++;
     retryTimer = setTimer(() => {
@@ -163,53 +230,62 @@ export function createEngine(deps: EngineOptions): Engine {
 
   return {
     async start(message, attachment) {
-      if (current?.status === "running") throw new Error("A build is already running.");
+      if (current?.status === "running" || session) throw new Error("A build is already running.");
       halt();
       retries = 0;
       const checked = deps.gates.checkRequest(message, attachment?.text ?? null);
       const about = attachment && { name: attachment.name, chars: attachment.text.length };
       const fresh = newState(newId(), now(), message, checked.ok ? checked.request : message, about);
       if (!checked.ok) {
+        letGo();
         current = { ...fresh, status: "failed", pauseReason: "input", error: checked.message };
         return setLive(IDLE, true);
       }
       void forgetOthers(fresh.id);
-      await drive(fresh);
+      await drive(fresh, true);
     },
     async answer(answers) {
       if (current?.status === "asking") await drive(applyAnswers(current, answers, { log }));
     },
     stop() {
-      if (!current || !["running", "paused", "asking"].includes(current.status)) return;
-      halt();
-      void commit(log({ ...current, status: "stopped", pauseReason: null, error: null, retryAt: null }, "note", "Stopped."));
+      halt(); // also cancels a resume that is still waiting for its lock
+      if (current && ["running", "paused", "asking"].includes(current.status)) void commit(log({ ...current, status: "stopped", pauseReason: null, error: null, retryAt: null }, "note", "Stopped."));
+      letGo();
     },
     async resume(saved) {
-      if (current?.status === "running") return;
-      halt();
+      if (current?.status === "running" || session) return;
       retries = 0;
-      if (saved) {
+      if (saved && ["asking", "done", "failed"].includes(saved.status)) {
+        halt();
+        letGo();
         current = adopt(saved);
-        if (saved.status === "asking" || saved.status === "done" || saved.status === "failed") return setLive(IDLE, true);
+        stored = saved.id;
+        return setLive(IDLE, true);
       }
-      if (!current || current.status === "done" || current.status === "asking") return;
-      if (!saved && current.status === "failed" && current.pauseReason === "input" && !current.calls.length) return;
-      const s = current;
+      const s = saved ? adopt(saved) : current;
+      if (!s || s.status === "done" || s.status === "asking") return;
+      if (s.status === "failed" && s.pauseReason === "input" && !s.calls.length) return;
       await drive(s.progress.attempt >= ATTEMPTS ? patch(s, { attempt: 0 }) : s);
     },
     async finishNow() {
-      if (!current?.best || !["stopped", "paused", "failed"].includes(current.status)) return;
+      const s = current;
+      if (!s?.best || session || !["stopped", "paused", "failed"].includes(s.status)) return;
+      if (!await acquire(s.id)) throw new RunElsewhereError();
+      if (current !== s || session) return;
       halt();
-      await commit(packaged(patch({ ...current }, { packagedEarly: true }), { log, deps }));
+      const saved = commit(packaged(patch(s, { packagedEarly: true }), { log, deps }));
+      letGo();
+      await saved;
     },
     async clear() {
       halt();
-      const id = current?.id;
+      letGo();
+      const id = current && stored === current.id ? current.id : null;
       current = null;
       retries = 0;
       setLive(IDLE, true);
-      if (id) void queue(() => deps.store.remove(id));
-      await forgetOthers(null);
+      // Without a saved run of its own, the page is showing the one it found in the store.
+      await (id ? queue(() => deps.store.remove(id)) : forgetOthers(null));
     },
     state: () => current,
     subscribe(fn) {

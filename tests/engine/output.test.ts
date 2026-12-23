@@ -30,8 +30,11 @@ describe("verdict", () => {
     expect(v.headline).toBe("0 of 3 requirements passed their checks.");
   });
   it("counts a test file that did not load against the requirements it names", () => {
-    const load: CheckResult = { ...check("unit", "fail", null, "tests/add.test.js"), cause: "load", file: "tests/add.test.js" };
-    expect(verdict(done([check("ui", "pass", "R1"), check("ui", "pass", "R3"), load])).requirements.map((r) => r.status)).toEqual(["failed", "failed", "passed"]);
+    const load: CheckResult = { ...check("unit", "fail", null, "tests/add.test.js"), cause: "load", file: "src/add.js" };
+    const statuses = (r: CheckResult) => verdict(done([check("ui", "pass", "R1"), check("ui", "pass", "R3"), r])).requirements.map((x) => x.status);
+    expect(statuses(load)).toEqual(["failed", "failed", "passed"]);
+    expect(statuses({ ...load, id: "unit:renamed", testFile: "tests/add.test.js" })).toEqual(["failed", "failed", "passed"]);
+    expect(statuses({ ...load, status: "skipped", cause: null })).toEqual(["not checked", "not checked", "passed"]);
   });
   it("says so when the page does not start, nothing ran, or the run failed", () => {
     expect(verdict(done([check("boot", "fail"), check("unit", "pass", "R1")])).headline).toContain("did not start cleanly");
@@ -84,6 +87,22 @@ describe("package", () => {
     expect(report.split("## Edge cases")[1]!.split("##")[0]).not.toMatch(/passed|not checked|proven/);
     expect(w.s().output!["SPEC.md"]).toContain("Whole numbers \\| only");
   });
+  it("shows what a passing check had to say", () => {
+    const out = packageRun(done([{ ...check("ui", "pass", "R1"), detail: "Uncaught error: x is null" }]), null);
+    expect(out["REPORT.md"]).toContain("Uncaught error: x is null");
+  });
+  it("warns in the README about tests that will fail", () => {
+    const disputed = { excluded: [{ id: "unit:R3 z", why: "disputed" as const, reason: "wrong" }, { id: "unit:R2 h", why: "hollow" as const, reason: "" }, { id: "ui:p", why: "disputed" as const, reason: "" }] };
+    expect(packageRun(done([check("unit", "fail", "R1"), check("ui", "fail", "R2")], disputed), null)["README.md"]).toContain("2 of these tests are expected to fail; REPORT.md says why.");
+    expect(packageRun(done([check("unit", "fail", "R1")]), null)["README.md"]).toContain("1 of these tests is expected to fail; REPORT.md says why.");
+    expect(packageRun(done([check("unit", "pass", "R1")]), null)["README.md"]).not.toContain("expected to fail");
+    expect(packageRun(done([], { spec: makeSpec("python") }), null)["README.md"]).toContain("You need Python 3.10 or newer");
+  });
+  it("says when the review had findings that match no code", () => {
+    const report = packageRun(done([], { reviewed: true, unmatchedFindings: 2 }), null)["REPORT.md"]!;
+    expect(report).toContain("2 findings were dropped");
+    expect(report).not.toContain("It reported no findings");
+  });
   it("zips one folder", () => {
     const files = unzipSync(zipFolder("adder", { "src/a.js": "é", "README.md": "hi" }));
     expect(Object.keys(files)).toEqual(["adder/src/a.js", "adder/README.md"]);
@@ -113,6 +132,15 @@ describe("store", () => {
     expect(await createStore().latest()).toMatchObject({ id: "a", updatedAt: 6 });
     await store.remove("a");
     expect(await store.latest()).toBeNull();
+  });
+  it("still has the run when the disk stops working partway", async () => {
+    const store = createStore();
+    await store.save(run("a", 5));
+    const broken = vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(() => { throw new Error("disk gone"); });
+    expect(await store.latest()).toMatchObject({ id: "a" });
+    expect(store.persistent).toBe(false);
+    broken.mockRestore();
+    await createStore().remove("a");
   });
   it("falls back to memory", async () => {
     vi.stubGlobal("indexedDB", { open() { throw new Error("denied"); } });

@@ -2,6 +2,9 @@ import type { ParsedRepair, TestSuite } from "../../types";
 import { settle, stopForCalls } from "../settle";
 import { brief, failuresOf, guarded, mayStartRound, outOfCalls, patch, REPAIR_ROUNDS, sameFiles, sentence, type EngineState, type Step, type StepIO } from "../state";
 
+/** The server accepts 100,000 characters. */
+const JUDGE_LIMIT = 90_000;
+
 export const repairStep: Step = async (s0, io) => {
   if (!mayStartRound(s0)) return stopForCalls(s0, io);
   const { gates } = io.deps;
@@ -37,7 +40,7 @@ export const judgeStep: Step = async (s0, io) => {
   const dispute = s0.progress.dispute;
   if (!dispute || outOfCalls(s0)) return conclude(patch(s0, { dispute: null }), io);
   const id = dispute.checkId;
-  const file = s0.results.find((r) => r.id === id)?.file ?? null;
+  const file = s0.results.find((r) => r.id === id)?.testFile ?? null;
   const a = await io.call(s0, "judge", { spec: s0.spec!, plan: s0.plan!, test: testSource(s0.tests!, id, file), claim: dispute.claim, problems: [] }, false);
   const verdict = guarded(() => io.deps.gates.parseVerdict(a.text), () => null);
   if (verdict?.upheld) {
@@ -65,6 +68,8 @@ function testSource(tests: TestSuite, id: string, file: string | null): string {
   const cli = tests.cli.find((c) => `cli:${c.name}` === id);
   if (ui ?? cli) return JSON.stringify(ui ?? cli, null, 2);
   const name = id.replace(/^unit:/, "");
-  const source = (file && tests.files[file]) ?? Object.values(tests.files).find((t) => t.includes(name)) ?? "";
-  return `The test in question: ${name}\n\n${source}`;
+  // Titles can be escaped, built or numbered, so the file is sent whole rather than searched.
+  const path = [file, name].find((p) => p !== null && Object.hasOwn(tests.files, p));
+  const shown = path ? [[path, tests.files[path]!] as const] : Object.entries(tests.files);
+  return `The test in question: ${name}\n\n${shown.map(([p, text]) => `--- ${p} ---\n${text}`).join("\n\n")}`.slice(0, JUDGE_LIMIT);
 }

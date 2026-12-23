@@ -13,7 +13,10 @@ export const reviewStep: Step = async (s0, io) => {
   }
   const findings = gate.value;
   const high = findings.filter((f) => f.severity === "high").length;
-  let s = io.log({ ...a.state, findings, reviewed: true }, "gate-pass", findings.length ? `Review found ${plural(findings.length, "issue")}, ${high} serious.` : "Review found no issues.");
+  const unmatched = gate.notes.length; // the gate writes one note per finding it drops
+  const found = findings.length ? `Review found ${plural(findings.length, "issue")}, ${high} serious.` : unmatched ? "The review gave no usable findings." : "Review found no issues.";
+  let s = io.log({ ...a.state, findings, reviewed: true, unmatchedFindings: unmatched }, unmatched ? "gate-fail" : "gate-pass",
+    unmatched ? `${found} ${plural(unmatched, "finding")} dropped, because the code quoted is not in the files.` : found);
   for (const n of gate.notes) s = io.log(s, "note", n);
   if (!high) return enter(s, "package");
   return patch(enter(s, "repair"), { reviewing: true, previousAttempt: "", moved: false, dispute: null });

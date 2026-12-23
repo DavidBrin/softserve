@@ -1,4 +1,5 @@
-import type { CallStep, CheckLayer, CheckResult, EngineDeps, FileMap, Finding, LogEntry, Role, RunState, StepPayloads, TestSuite } from "../types";
+import type { CheckLayer, CheckResult, EngineDeps, FileMap, LogEntry, Role, RunState, StepPayloads, TestSuite } from "../types";
+import type { RunLocks } from "./locks";
 
 export const ATTEMPTS = 3;
 export const MAX_CALLS = 24;
@@ -10,7 +11,7 @@ export const REPAIR_ROUNDS = 2;
 export type StepName =
   | "spec" | "ask" | "plan" | "tests" | "redCheck" | "build" | "checkBatch" | "verify" | "repair" | "judge" | "review" | "package";
 
-export interface KnownTest { id: string; name: string; requirement: string | null; file: string | null }
+export interface KnownTest { id: string; name: string; requirement: string | null; file: string | null; testFile?: string | null }
 
 /** What the engine needs to continue after a reload. Stored with the run, not part of the shared contract. */
 export interface Progress {
@@ -37,22 +38,21 @@ export interface Progress {
   refused: string[];
   /** Whether the current round changed the files or removed a wrong test. */
   moved: boolean;
-  /** High findings whose quoted code was changed by a repair that was kept. */
-  addressed: Finding[];
+  /** The red check could not run, so hollow tests may be counted. */
+  redCheckMissed: boolean;
+  /** Why the model side ended early although there was a version to deliver. */
+  cutOff: string | null;
   /** The visitor packaged the run before it had finished. */
   packagedEarly: boolean;
 }
 
-export type EngineState = RunState & {
-  progress: Progress;
-  /** When the automatic retry fires, or null. */
-  retryAt: number | null;
-};
+export type EngineState = RunState & { progress: Progress };
 
 export interface EngineOptions extends EngineDeps {
   singleFile?: (files: FileMap, title: string) => string;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
+  locks?: RunLocks;
 }
 
 export interface Answer { text: string; truncated: boolean; model: string; state: EngineState }
@@ -65,12 +65,11 @@ export interface StepIO {
   log(s: EngineState, kind: LogEntry["kind"], text: string): EngineState;
 }
 export type Step = (s: EngineState, io: StepIO) => Promise<EngineState>;
-export type CallOptions = NonNullable<Parameters<CallStep>[2]> & { avoid?: string };
 
 export function newProgress(step: StepName = "spec"): Progress {
   return {
     step, attempt: 0, problems: [], lastModel: null, partialTests: null, unitTests: [], batch: 0, candidates: {}, arrived: [],
-    reviewing: false, previousAttempt: "", dispute: null, refused: [], moved: false, addressed: [], packagedEarly: false,
+    reviewing: false, previousAttempt: "", dispute: null, refused: [], moved: false, redCheckMissed: false, cutOff: null, packagedEarly: false,
   };
 }
 

@@ -39,27 +39,36 @@ export const redCheckStep: Step = async (s0, io) => {
   const { gates, runner } = io.deps;
   const hollow = new Set<string>();
   const known = new Map<string, KnownTest>();
+  let missed = false;
+  /** Python may fail to download, for one. That gets a second try; after that the check counts as not done. */
+  async function tried(layer: CheckResult["layer"], work: () => Promise<CheckResult[]>): Promise<CheckResult[]> {
+    const ran = (list: CheckResult[]) => list.some((r) => r.layer === layer && r.status !== "skipped");
+    let results = await io.wait(work());
+    if (!ran(results)) results = await io.wait(work());
+    if (!ran(results)) missed = true;
+    return results;
+  }
 
   const stubs = gates.makeStubs(plan, spec.kind);
   if (Object.keys(tests.files).length) {
-    const throwing = await io.wait(runner.unit(spec.kind, stubs.throwing, tests.files));
-    const sentinel = await io.wait(runner.unit(spec.kind, stubs.sentinel, tests.files));
+    const throwing = await tried("unit", () => runner.unit(spec.kind, stubs.throwing, tests.files));
+    const sentinel = await tried("unit", () => runner.unit(spec.kind, stubs.sentinel, tests.files));
     const alsoPass = passing(sentinel);
     for (const id of passing(throwing)) if (alsoPass.has(id)) hollow.add(id);
     for (const r of [...throwing, ...sentinel]) {
-      if (r.cause !== "load") known.set(r.id, { id: r.id, name: r.name, requirement: r.requirement, file: r.file });
+      if (r.cause !== "load" && r.status !== "skipped") known.set(r.id, { id: r.id, name: r.name, requirement: r.requirement, file: null, testFile: r.testFile });
     }
   }
-  if (spec.kind === "web" && tests.ui.length) for (const id of passing(await io.wait(runner.ui(stubs.throwing, tests.ui)), "ui")) hollow.add(id);
-  if (spec.kind === "python" && tests.cli.length) for (const id of passing(await io.wait(runner.cli(stubs.throwing, tests.cli)), "cli")) hollow.add(id);
+  if (spec.kind === "web" && tests.ui.length) for (const id of passing(await tried("ui", () => runner.ui(stubs.throwing, tests.ui)), "ui")) hollow.add(id);
+  if (spec.kind === "python" && tests.cli.length) for (const id of passing(await tried("cli", () => runner.cli(stubs.throwing, tests.cli)), "cli")) hollow.add(id);
 
   const excluded: RunState["excluded"] = [...hollow].map((id) => ({ id, why: "hollow", reason: "It passes even when nothing is implemented." }));
   let s: EngineState = { ...s0, stage: "tests", excluded };
-  s = hollow.size
-    ? io.log(s, "gate-fail", `${plural(hollow.size, "test")} passed against an empty program and will not count: ${[...hollow].join("; ")}.`)
-    : io.log(s, "gate-pass", "No test passes against an empty program.");
+  if (hollow.size) s = io.log(s, "gate-fail", `${plural(hollow.size, "test")} passed against an empty program and will not count: ${[...hollow].join("; ")}.`);
+  else if (!missed) s = io.log(s, "gate-pass", "No test passes against an empty program.");
+  if (missed) s = io.log(s, "gate-fail", "The tests could not be tried against an empty program.");
   for (const id of gates.uncovered(spec, tests, excluded)) s = io.log(s, "note", `${id} has no usable test, so it will be reported as not checked.`);
-  return patch(enter(s, "build"), { unitTests: [...known.values()], batch: 0, candidates: {}, arrived: [] });
+  return patch(enter(s, "build"), { redCheckMissed: missed, unitTests: [...known.values()], batch: 0, candidates: {}, arrived: [] });
 };
 
 function passing(results: CheckResult[], layer?: CheckResult["layer"]): Set<string> {

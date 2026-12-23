@@ -266,6 +266,7 @@ describe("review", () => {
     expect(w.model.calls.at(-1)!.payload.findings).toEqual([high]);
     expect(w.s().files["src/add.js"]).toBe("REAL better");
     expect(w.s().findings).toEqual([low]);
+    expect(w.s().changedAfterReview).toEqual([high]);
     expect(w.s()).toMatchObject({ status: "done", repairRounds: 1, reviewed: true });
     expect(w.s().output!["REPORT.md"]).toContain("not reviewed a second time");
   });
@@ -282,6 +283,98 @@ describe("review", () => {
     expect(w.model.roles()).not.toContain("repair");
     expect(w.s().output!["REPORT.md"]).toContain("Long name");
   });
+});
+
+describe("a refusal late in the run", () => {
+  const high = { file: "src/add.js", quote: "REAL src/add.js", requirement: "R1", severity: "high", problem: "Loses data", failure: "Close the tab" };
+  const dispute = { files: { "src/add.js": "REAL unproven" }, disputes: [{ checkId: "unit:R1 adds", claim: "no" }] };
+  it.each(["blocked", "input", "region"] as const)("%s in the review: packaged as not reviewed", async (kind) => {
+    const w = world("web", { review: [kind] });
+    await w.engine.start(ASK, null);
+    expect(w.s()).toMatchObject({ status: "done", reviewed: false, pauseReason: null });
+    expect(verdict(w.s()).passed).toBe(3);
+    expect(w.s().output!["REPORT.md"]).toContain("The code was not reviewed.");
+    expect(w.s().output!["REPORT.md"]).toContain(`Gemini says ${kind}`);
+  });
+  it.each(["blocked", "input", "region"] as const)("%s in a repair: the best snapshot is packaged", async (kind) => {
+    const w = world("web", { repair: [kind] }, failing("unit:R1 adds"));
+    await w.engine.start(ASK, null);
+    expect(w.s().status).toBe("done");
+    expect(verdict(w.s()).passed).toBe(2);
+    expect(w.model.roles()).not.toContain("review");
+  });
+  it("in the judge: code that was never checked is not delivered", async () => {
+    const w = world("web", { repair: [dispute], judge: ["blocked"] }, failing("unit:R1 adds"));
+    await w.engine.start(ASK, null);
+    expect(w.s().status).toBe("done");
+    expect(w.s().output!["src/add.js"]).toBe("REAL src/add.js FAIL(unit:R1 adds)");
+  });
+  it("in the repair after the review: the review still counts and its finding stays open", async () => {
+    const w = world("web", { review: [{ value: [high] }], repair: ["blocked"] });
+    await w.engine.start(ASK, null);
+    expect(w.s()).toMatchObject({ status: "done", reviewed: true, findings: [high] });
+  });
+  it("before there is a snapshot: the run fails", async () => {
+    const w = world("web", { build: ["blocked"] });
+    await w.engine.start(ASK, null);
+    expect(w.s()).toMatchObject({ status: "failed", pauseReason: "blocked" });
+  });
+});
+
+describe("what the judge is shown", () => {
+  const two = () => { const t = makeTests(); t.files["tests/view.test.js"] = 'test("R2 other");'; return { value: t }; };
+  const claim = (checkId: string) => ({ disputes: [{ checkId, claim: "no" }] });
+  const shown = async (id: string, change: (r: any) => object) => {
+    const w = world("web", { tests: [two()], repair: [claim(id)] }, failing("unit:R1 adds"));
+    const unit = w.run.runner.unit;
+    w.run.runner.unit = async (k, f, t) => (await unit(k, f, t)).map((r) => ({ ...r, ...(r.status === "fail" ? change(r) : {}) }));
+    await w.engine.start(ASK, null);
+    return w.model.calls.find((c) => c.role === "judge")!.payload.test as string;
+  };
+  it("the whole test file, when the title is not in it as plain text", async () => {
+    const test = await shown("unit:R1 it's \"odd\" (2)", (r) => (r.name === "R1 adds" ? { id: 'unit:R1 it\'s "odd" (2)', name: 'R1 it\'s "odd" (2)' } : {}));
+    expect(test).toContain('test("R2 zero")');
+    expect(test).not.toContain("R2 other");
+  });
+  it("every test file, when nobody knows which one it was", async () => {
+    const test = await shown("unit:R1 adds", () => ({ testFile: undefined }));
+    expect(test).toContain("R2 zero");
+    expect(test).toContain("R2 other");
+  });
+});
+
+describe("a red check that cannot run", () => {
+  const unavailable = (name: string): any => ({ id: `cli:${name}`, layer: "cli", name, requirement: "R3", status: "skipped", cause: null, detail: "Python could not be started", file: null });
+  it("is tried once more", async () => {
+    const w = world("python");
+    const cli = w.run.runner.cli;
+    let first = true;
+    w.run.runner.cli = async (f, c) => { if (first) { first = false; return c.map((x) => unavailable(x.name)); } return cli(f, c); };
+    await w.engine.start(ASK, null);
+    expect(w.logs()).toContain("No test passes against an empty program");
+  });
+  it("is reported, and leaves no phantom tests behind", async () => {
+    const w = world("python");
+    const { unit, cli } = w.run.runner;
+    const tries = { unit: 0, cli: 0 };
+    w.run.runner.unit = async (k, f, t) => { if (!("stub" in f)) return unit(k, f, t); tries.unit++; return Object.keys(t).map((p) => ({ ...unavailable(p), id: `unit:${p}`, layer: "unit", requirement: null })); };
+    w.run.runner.cli = async (f, c) => { if (!("stub" in f)) return cli(f, c); tries.cli++; return c.map((x) => unavailable(x.name)); };
+    await w.engine.start(ASK, null);
+    expect(tries).toEqual({ unit: 4, cli: 2 });
+    expect(w.logs()).toContain("The tests could not be tried against an empty program");
+    expect(w.logs()).not.toContain("No test passes against");
+    expect(w.s().progress.unitTests).toEqual([]);
+    expect(verdict(w.s()).passed).toBe(3);
+    expect(w.s().output!["REPORT.md"]).toContain("could not be tried against an empty program");
+  });
+});
+
+it("a review whose findings match no code is not a clean review", async () => {
+  const w = world("web", { review: [{ value: [], notes: ["Dropped a finding whose quote is not in src/add.js: Loses data"] }] });
+  await w.engine.start(ASK, null);
+  expect(w.s()).toMatchObject({ reviewed: true, unmatchedFindings: 1 });
+  expect(w.logs()).not.toContain("Review found no issues");
+  expect(w.s().output!["REPORT.md"]).toContain("1 finding was dropped");
 });
 
 describe("call budget", () => {
