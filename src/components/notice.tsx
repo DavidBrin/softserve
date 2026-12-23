@@ -11,14 +11,15 @@ export const LABELS: Record<Action, string> = {
 };
 
 /** The situations table in SPEC section 7. Null means there is nothing to say. */
-export function situation(run: RunState, reopened: boolean): Situation | null {
+export function situation(run: RunState, reopened: boolean, elsewhere = false): Situation | null {
   const what: Action[] = hasSnapshot(run) ? ["download"] : [];
+  if (elsewhere) return { id: "elsewhere", title: "This build is running in another tab", body: "Go to that tab to follow it, or close it and continue here.", actions: ["continue"] };
   if (reopened) return { id: "reopened", title: "You have an unfinished build", body: "Everything up to the last finished step was saved in this browser.", actions: ["continue", "restart"] };
   if (run.status === "failed") {
     switch (run.pauseReason) {
       case "region": return { id: "region", title: "Google's free tier is not available where you are", body: "softserve runs on that free tier, so it cannot build for you here. Your request is above if you want to copy it.", actions: [] };
-      case "blocked": return { id: "blocked", title: "Gemini declined this request", body: "Its safety filter turned it down. Reword the request and send it again.", actions: ["edit"] };
-      case "input": return { id: "input", title: "There is a problem with this request", body: run.error ?? "The request could not be read. Change it and send it again.", actions: ["edit"] };
+      case "blocked": return { id: "blocked", title: "Gemini declined this request", body: "Its safety filter turned it down. Reword the request and send it again.", actions: ["edit", ...what] };
+      case "input": return { id: "input", title: "There is a problem with this request", body: run.error ?? "The request could not be read. Change it and send it again.", actions: ["edit", ...what] };
     }
     return { id: "failed", title: what.length ? "This build failed" : "This could not be turned into a workable plan", body: run.error ?? "The answers kept failing the same checks.", actions: ["edit", "again", ...what] };
   }
@@ -45,7 +46,7 @@ export function Notice({ now, retryIn, onAction }: { now: Situation; retryIn: nu
   return (
     <section ref={box} className="reply notice" data-situation={now.id}>
       <h2 ref={heading} tabIndex={-1}><Mark kind="alert" />{now.title}</h2>
-      <p>{now.body}{now.retrying && <span className="retry-in"> {retryIn === null ? "It has not recovered after several tries. Retry when you are ready." : retryIn > 0 ? `Retrying in ${retryIn} s.` : "Retrying now."}</span>}</p>
+      <p>{now.body}{now.retrying && <span className="retry-in"> {retryIn === null ? "It did not recover by itself. Retry when you are ready." : retryIn > 0 ? `Retrying in ${retryIn} s.` : "Retrying now."}</span>}</p>
       {now.actions.length > 0 && <div className="actions">{now.actions.map((a, i) => <button key={a} type="button" className={i === 0 ? "button primary" : "button"} onClick={() => onAction(a)}>{LABELS[a]}</button>)}</div>}
     </section>
   );

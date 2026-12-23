@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { STAGES, type Live, type RunState } from "@/lib/types";
+import { RunElsewhereError, STAGES, type Live, type RunState } from "@/lib/types";
 import { Composer, type Draft } from "./composer";
 import { Building, Log, Questions, Request, SpecReply } from "./conversation";
 import type { UiDeps } from "./deps";
@@ -21,6 +21,7 @@ export function App({ create }: { create: () => UiDeps }) {
   const [saved, setSaved] = useState<RunState | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [error, setError] = useState<string | null>(null);
+  const [elsewhere, setElsewhere] = useState(false);
   const [storageBroken, setStorageBroken] = useState(false);
   const [said, setSaid] = useState("");
   const sent = useRef<Draft | null>(null);
@@ -49,7 +50,7 @@ export function App({ create }: { create: () => UiDeps }) {
   const reopened = !run && !!saved;
   const verdict = useVerdict(deps, shown);
   const elapsed = useElapsed(run);
-  const now = shown ? situation(shown, reopened) : null;
+  const now = shown ? situation(shown, reopened, elsewhere) : null;
   const retryIn = useCountdown(now?.retrying ? run?.retryAt ?? null : null);
 
   // One status region says what changed, once.
@@ -124,11 +125,17 @@ export function App({ create }: { create: () => UiDeps }) {
     setSaid(`${zipName(r)} downloaded.`);
   }
 
+  /** Rejects only when another tab is already working on this build. */
+  function resume(from?: RunState) {
+    setElsewhere(false);
+    deps?.engine.resume(from).catch((e: unknown) => { if (e instanceof RunElsewhereError) setElsewhere(true); });
+  }
+
   async function act(a: Action) {
     if (!deps || !shown) return;
-    if (a === "retry" || a === "again") void deps.engine.resume();
+    if (a === "retry" || a === "again") resume();
     if (a === "stop") deps.engine.stop();
-    if (a === "continue") void deps.engine.resume(run ? undefined : shown);
+    if (a === "continue") resume(run ? undefined : shown);
     if (a === "restart") reset(EMPTY);
     if (a === "edit") reset(original(shown));
     if (a === "download") { await deps.engine.finishNow(); download(deps.engine.state()); }

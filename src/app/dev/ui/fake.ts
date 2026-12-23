@@ -1,13 +1,13 @@
 import type { UiDeps } from "@/components/deps";
 import { verdict, zipFolder } from "@/lib/engine";
 import { checkRequest, readAttachment } from "@/lib/gates";
-import { STAGES, type Engine, type FileMap, type Live, type LogEntry, type Role, type RunState, type StageId, type StepErrorKind } from "@/lib/types";
+import { RunElsewhereError, STAGES, type Engine, type FileMap, type Live, type LogEntry, type Role, type RunState, type StageId, type StepErrorKind } from "@/lib/types";
 import { PYTHON, WEB, type Fixture } from "./fixtures";
 
 /** A scripted stand-in for the engine, store and runner, behaving as they do. Nothing here calls a model. */
 export const SCENARIOS = [
   "live", "empty", "questions", "spec", "plan", "tests", "build", "verify", "repair", "review", "package",
-  "web", "python", "partial", "calls", "short-build", "busy", "busy-stuck", "rate", "network", "server", "quota", "quota-early", "region", "blocked",
+  "web", "python", "partial", "calls", "short-build", "busy", "busy-stuck", "rate", "network", "server", "quota", "quota-early", "region", "blocked", "blocked-late", "elsewhere", "remarks",
   "input", "stopped", "stopped-early", "failed", "failed-late", "reopened", "reopened-done", "reopened-region", "storage",
 ] as const;
 export type Scenario = (typeof SCENARIOS)[number];
@@ -109,6 +109,9 @@ function preset(name: Scenario): { state: RunState | null; saved?: RunState; liv
     case "quota-early": return paused("quota", "plan");
     case "region": return { state: refused("region", "Not available in this region.") };
     case "blocked": return { state: refused("blocked", "The request was blocked.") };
+    case "blocked-late": return { state: { ...upTo(run, "review", f), status: "failed", pauseReason: "blocked", error: "The request was blocked." } };
+    case "elsewhere": return { state: null, saved: { ...upTo(run, "build", f), status: "running" } };
+    case "remarks": { const r = finish(run, f); const results = r.results.map((x, i) => (i === 0 ? { ...x, detail: "An uncaught error came with it: storage is full" } : x)); return { state: { ...r, results, best: { files: f.files, results, label: "final" }, findings: [], changedAfterReview: [{ file: "src/main.js", quote: "x", requirement: "R1", severity: "high", problem: "Commas were read as decimals.", failure: "" }], unmatchedFindings: 2 } }; }
     case "input": return { state: refused("input", "Your request has 26,410 characters, attachment included. The limit is 24,000.") };
     case "stopped": return { state: { ...upTo(run, "review", f), status: "stopped" } };
     case "stopped-early": return { state: { ...upTo(run, "tests", f), status: "stopped" } };
@@ -177,6 +180,7 @@ export function createFake(name: Scenario = "live", speed = 1): UiDeps {
     },
     stop() { halt(); if (state) emit({ ...state, status: "stopped", pauseReason: null, retryAt: null }); },
     async resume(s) {
+      if (name === "elsewhere") throw new RunElsewhereError();
       if (s) state = s;
       if (s && ["asking", "done", "failed"].includes(s.status)) return emit(s);
       if (state && state.status !== "done" && state.status !== "asking") await play();

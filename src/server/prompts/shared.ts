@@ -59,7 +59,7 @@ export const PLATFORM: Record<Kind, string> = {
 - Every form handler calls preventDefault. Popups, new windows and file downloads are blocked, so anything exported is also shown on the page as text to copy.
 - Storage can throw. Every localStorage read, parse and write sits in try/catch and the page still works without it.
 - A loop that runs for 2 seconds without yielding is stopped. Animate with requestAnimationFrame or timers.`,
-  python: `The program is standard-library Python 3 run from the command line, and is tested in a browser build of Python:
+  python: `The program is standard-library Python run from the command line. It must work on Python 3.10, and is tested in a browser build of a newer one:
 - No packages, network, threads, subprocesses, curses, tkinter or signals.
 - main.py defines main(argv), where argv excludes the program name. It returns an exit code (0 for success), prints results to stdout and errors to stderr, and ends with:
   if __name__ == "__main__":

@@ -199,7 +199,7 @@ test.describe("building", () => {
 
 const rows: [state: string, title: string, body: RegExp, actions: string[]][] = [
   ["busy", "Gemini is busy", /Retrying in \d+ s/, ["Retry now", "Stop"]],
-  ["busy-stuck", "Gemini is busy", /has not recovered/, ["Retry now", "Stop"]],
+  ["busy-stuck", "Gemini is busy", /did not recover/, ["Retry now", "Stop"]],
   ["rate", "Too many requests in a short time", /Retrying in \d+ s/, ["Retry now", "Stop"]],
   ["network", "The connection dropped", /Retrying in \d+ s/, ["Retry now", "Stop"]],
   ["server", "The softserve server did not answer properly", /Retrying in \d+ s/, ["Retry now", "Stop"]],
@@ -207,6 +207,7 @@ const rows: [state: string, title: string, body: RegExp, actions: string[]][] = 
   ["quota-early", "Today's free allowance is used up", /resets at/, ["Start over"]],
   ["region", "Google's free tier is not available where you are", /cannot build/, []],
   ["blocked", "Gemini declined this request", /Reword/, ["Edit request"]],
+  ["blocked-late", "Gemini declined this request", /Reword/, ["Edit request", "Download what exists"]],
   ["input", "There is a problem with this request", /26,410 characters/, ["Edit request"]],
   ["stopped", "You stopped this build", /Continue picks up/, ["Continue", "Download what exists", "Start over"]],
   ["stopped-early", "You stopped this build", /Continue picks up/, ["Continue", "Start over"]],
@@ -272,6 +273,22 @@ test.describe("situations", () => {
     await open(page, "reopened");
     await page.getByRole("button", { name: "Start over" }).click();
     await expect(box(page)).toHaveValue("");
+  });
+
+  test("Continue says so when another tab has the build", async ({ page }) => {
+    await open(page, "elsewhere", 0.1);
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.locator(".notice").getByRole("heading")).toHaveText("This build is running in another tab");
+    await expect(announced(page)).toContainText("another tab");
+  });
+
+  test("the report shows remarks on passes and what became of review findings", async ({ page }) => {
+    await open(page, "remarks");
+    await page.getByRole("tab", { name: "Report" }).click();
+    const report = page.locator(".report");
+    await expect(report).toContainText("An uncaught error came with it: storage is full");
+    await expect(report).toContainText("Changed after the review, and not reviewed again: Commas were read as decimals.");
+    await expect(report).toContainText("2 findings could not be matched to the code and were dropped.");
   });
 
   test("Continue on a reopened build picks up its step", async ({ page }) => {

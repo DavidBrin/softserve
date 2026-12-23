@@ -137,11 +137,11 @@ describe("ladder", () => {
     expect(run.text()).toBe("hello");
   });
 
-  it("reports a stream that breaks after text, and does not switch model", async () => {
+  it("reports a stream that breaks after text, and marks the model so the retry uses another", async () => {
     const gemini = fakeGemini({ [first]: () => sse([say("half")]) });
     const run = start(gemini);
     await run.finished;
-    expect(run.last()).toMatchObject({ type: "error", kind: "network" });
+    expect(run.last()).toMatchObject({ type: "error", kind: "network", failed: [{ model: first, why: "busy" }] });
     expect(gemini.models()).toEqual([first]);
   });
 

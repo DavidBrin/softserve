@@ -95,7 +95,7 @@ SEARCH must match exactly once: exact first, then ignoring indentation and trail
 
 - **Ladders.** Strong: 3.8 Flash, Helium, 4 Hydrogen, then the lite pair. Fast: 3.5 Flash-Lite, 3.1 Flash-Lite, then 3.8 Flash. Plan, build and repair start strong; the rest start fast.
 - A model is abandoned on 429, 5xx, or 20 s with neither thought nor text (thought summaries are switched on so a thinking model shows life; they are never forwarded). The whole ladder gets 75 s to produce a first byte. `maxDuration` is 300.
-- The client remembers failures: 2 minutes for busy, until midnight Pacific for a daily quota, and sends them as `skip`. If every model is skipped or fails for quota, the kind is `quota`. Once text has been sent, a dropped stream is an error and the client retries the step twice.
+- The client remembers failures: 2 minutes for busy, until midnight Pacific for a daily quota, and sends them as `skip`. If every model is skipped or fails for quota, the kind is `quota`. Once text has been sent, a dropped stream is an error; the client retries the step twice, avoiding that model.
 - Region: requests from the EEA, UK and Switzerland get `region`, because Google's free tier may not serve them.
 - Rate: 40 steps per 10 minutes per address, in memory, best effort.
 - The key is only ever in the server environment and the `x-goog-api-key` header.
@@ -130,12 +130,13 @@ Verdict wording: "7 of 8 requirements passed their checks." Never "all correct".
 | busy, rate, network, server | Gemini is busy, or the connection dropped; retrying in N s | everything | Retry now, Stop |
 | quota | today's free allowance is used up; resets at local time T | everything | Download what exists, Start over |
 | region | Google's free tier is not available where you are | the text | none |
-| blocked | Gemini declined this request | the text | Edit request |
+| blocked | Gemini declined this request | the text | Edit request, Download what exists |
 | input | the exact problem | the text | Edit request |
 | stopped | You stopped this build | everything | Continue, Download what exists, Start over |
 | calls | stopped at the call limit; here is the best version | best snapshot | normal result |
 | failed | could not turn this into a workable plan, and why | the text | Edit request, Try again |
 | reopened | You have an unfinished build | everything | Continue, Start over |
+| another tab has it | This build is running in another tab | everything | Continue |
 | storage fails | progress cannot be saved in this browser | the run in memory | none |
 
 "Download what exists" appears only when there is a snapshot. Accessibility: reflows at 320 px; a `role="status"` region that exists from the start announces stages, questions, errors and the verdict; focus moves to a new question or result; ARIA tabs with arrow keys; the frame has a title; targets are at least 24 px; status never by colour alone; reduced motion respected. A file dropped anywhere on the page is caught.

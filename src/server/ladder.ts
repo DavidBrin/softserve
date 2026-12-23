@@ -94,10 +94,11 @@ export async function* runLadder(opts: {
       if (reason === "blocked") { yield fail("blocked", "Gemini declined this request."); return; }
       console.warn(`[step] ${model}: ${reason ?? "dropped"}: ${message.slice(0, 300)}`);
       if (reason === "busy" || reason === "quota") failed.push({ model, why: reason });
+      // A model that breaks off mid-answer is avoided on the retry, so another one gets a turn.
+      else if (reason === null) failed.push({ model, why: "busy" });
       if (wrote) { yield fail("network", "The connection to Gemini dropped partway."); return; }
       if (reason === "location") { yield fail("server", "Gemini refused the location this site's server runs in."); return; }
       if (reason === "config") configError = message;
-      else if (reason === null) failed.push({ model, why: "busy" });
     } finally {
       signal.removeEventListener("abort", onAbort);
       abort.abort();
