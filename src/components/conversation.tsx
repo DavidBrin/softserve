@@ -102,10 +102,19 @@ export function Questions({ questions, onAnswer }: { questions: Question[]; onAn
 function LivePane({ body, code }: { body: string; code: boolean }) {
   const pane = useRef<HTMLPreElement>(null);
   const following = useRef(true);
+  const left = useRef(0);
   const [behind, setBehind] = useState(false);
   useLayoutEffect(() => {
     const el = pane.current;
-    if (el && following.current) el.scrollTop = el.scrollHeight;
+    if (!el || !following.current) return;
+    // The scroll event comes a frame late. If the pane is above where it was left, the reader has already moved it.
+    if (el.scrollTop < left.current - 4 && el.scrollHeight - el.scrollTop - el.clientHeight >= 24) {
+      following.current = false;
+      setBehind(true);
+      return;
+    }
+    el.scrollTop = el.scrollHeight;
+    left.current = el.scrollTop;
   }, [body]);
   return (
     <div className="live">
@@ -117,7 +126,7 @@ function LivePane({ body, code }: { body: string; code: boolean }) {
           setBehind(!following.current);
         }}
       >{body || "Nothing written in this step yet."}</pre>
-      {behind && <button type="button" className="button live-latest" onClick={() => { following.current = true; setBehind(false); if (pane.current) { pane.current.scrollTop = pane.current.scrollHeight; pane.current.focus({ preventScroll: true }); } }}>Show the latest</button>}
+      {behind && <button type="button" className="button live-latest" onClick={() => { following.current = true; setBehind(false); if (pane.current) { pane.current.scrollTop = pane.current.scrollHeight; left.current = pane.current.scrollTop; pane.current.focus({ preventScroll: true }); } }}>Show the latest</button>}
     </div>
   );
 }
