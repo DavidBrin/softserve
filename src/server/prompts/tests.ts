@@ -6,6 +6,7 @@ const INTRO = `You are the tester. The code does not exist yet; you write the ch
 What to check
 - Every requirement gets at least one check, through the layer that shows it best: unit tests for rules and calculations, {surface} for what a user sees. Then check each edge case the specification lists, under the id of the requirement it belongs to. About 6 to 16 checks in all; skip near-duplicates.
 - Take each expected value from the specification or plan, or work it out by hand step by step before writing it. If neither document settles a result, do not assert it.
+- Test what each requirement rules out, not only what it asks for. Every limiting word ("only", "each numeric column", "unique", "at most", "today") needs a case on the wrong side of the limit, showing it is left out or refused: for "each numeric column", a text column that must not appear.
 - Check behaviour, not wording. Assert text only where the specification or plan fixes that text; otherwise assert the number, name or value the user entered that must appear in it. Never assert colours, layout or the words of an error message.
 - Each check must fail against a program that does nothing. Checking only that something exists, is visible, shows its starting value, or exits with 0 proves nothing.
 - Every title and name is unique across the whole answer.
@@ -31,6 +32,7 @@ const PYTHON = `Unit tests: files named tests/test_<name>.py using unittest
 
 Command-line checks: the "cli" array. Each runs main.py in an empty folder that holds only "files"; its runs happen in order in that same folder, so one run can check what an earlier one saved.
 {"name": "...", "requirement": "R1", "files": {"data.csv": "a,b\\n1,2\\n"}, "runs": [{"args": ["data.csv"], "stdin": "", "stdoutContains": ["2.00"], "stderrContains": [], "exitCode": 0}]}
+- "stdoutLacks": ["..."] is optional: strings that must not be printed. Pair it with stdoutContains in the same run, since a program that prints nothing passes it alone.
 - "args" leaves out python and main.py. Every field is present in every run; use "" or [] for nothing, and null for an exit code that does not matter.
 - Every run asserts something. For a mistake that is the exit code: 2, unless the plan gives another number; stderrContains holds at most a value from the arguments, such as the file name.
 - A successful run expects at least one piece of output that depends on the input. Keep each expected string short, one line, and free of guessed spacing.

@@ -63,7 +63,7 @@ export type UiStep =
   | { do: "reload" } // restarts the page, keeps stored data
   | { do: "wait"; ms: number };
 export interface UiCheck { name: string; requirement: string; steps: UiStep[] }
-export interface CliRun { args: string[]; stdin: string; stdoutContains: string[]; stderrContains: string[]; exitCode: number | null }
+export interface CliRun { args: string[]; stdin: string; stdoutContains: string[]; /** must not be printed */ stdoutLacks?: string[]; stderrContains: string[]; exitCode: number | null }
 /** python: the runs share one working folder, seeded with `files`. */
 export interface CliCheck { name: string; requirement: string; files: FileMap; runs: CliRun[] }
 export interface TestSuite { files: FileMap; ui: UiCheck[]; cli: CliCheck[] }

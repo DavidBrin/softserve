@@ -55,6 +55,7 @@ test("command-line checks: files, stdin, exit codes, tracebacks", async ({ page 
     { name: "bad usage", requirement: "R3", files: {}, runs: [once(["zap"], [], { exitCode: 2, stderrContains: ["invalid choice", "usage: notes"] }), once(["exit"], [], { exitCode: 1, stderrContains: ["bad thing"] })] },
     { name: "wrong text", requirement: "R4", files: {}, runs: [once(["add", "x"], ["stored"])] },
     { name: "crash", requirement: "R5", files: {}, runs: [once(["crash"])] },
+    { name: "leaves out", requirement: "R6", files: {}, runs: [once(["add", "tea"], ["saved 1"], { stdoutLacks: ["tea", "saved"] })] },
   ];
   const started = Date.now();
   const { r, first } = await using(page, async (lib, a) => {
@@ -63,8 +64,10 @@ test("command-line checks: files, stdin, exit codes, tracebacks", async ({ page 
     const first = performance.now() - t;
     return { r: await runner.cli(a.files, a.checks), first };
   }, { files: APP, checks });
-  console.log(`[${test.info().project.name}] Pyodide ready and first run: ${Math.round(first)} ms; 6 CLI checks: ${Math.round(Date.now() - started - first)} ms`);
-  expect(brief(r)).toEqual(["cli:keeps notes pass", "cli:starts empty pass", "cli:reads stdin pass", "cli:bad usage pass", "cli:wrong text fail assert", "cli:crash fail throw"]);
+  console.log(`[${test.info().project.name}] Pyodide ready and first run: ${Math.round(first)} ms; 7 CLI checks: ${Math.round(Date.now() - started - first)} ms`);
+  expect(brief(r)).toEqual(["cli:keeps notes pass", "cli:starts empty pass", "cli:reads stdin pass", "cli:bad usage pass", "cli:wrong text fail assert", "cli:crash fail throw", "cli:leaves out fail assert"]);
+  expect(r[6]!.detail).toContain(`stdout contains "saved", which must not be printed`);
+  expect(r[6]!.detail).not.toContain(`stdout contains "tea"`);
   expect(r[4]!.detail).toContain(`python main.py add x\nProblem: stdout does not contain "stored"\nstdout: saved 1`);
   expect(r[5]!.detail).toContain(`File "store.py", line 11, in total`);
   expect(r[5]!.detail).toContain("TypeError: object of type 'NoneType' has no len()");

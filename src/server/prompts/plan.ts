@@ -1,4 +1,5 @@
 import type { Kind, StepPayloads } from "../../lib/types";
+import { LOOK_CATALOGUE } from "./looks";
 import { join, PLATFORM, problemsBlock, renderSpec, type Prompt } from "./shared";
 
 const INTRO = `You are the software designer. From the specification you decide the files, the interfaces between them and the look. One engineer writes the code from your plan. A separate tester, who never sees the code, writes tests from your plan at the same time. So whatever both must agree on has to be stated here exactly: names, argument order, return shapes, units, output formats.`;
@@ -18,7 +19,9 @@ const WEB = `Web specifics
 - "purpose" is the tester's only knowledge of the element, so state: its starting value or state; what operating it does; the exact text format it shows ("the total as $23.60", "2 left"); for a select, its option values; for something that appears and disappears, when it is shown (hidden means the hidden attribute). A form's submit button has its own id.
 - For a list or grid filled by code, "purpose" gives the exact markup of one item, with classes: "one <li class='task'> per task, with class done added when ticked, holding input.toggle (checkbox), span.text and button.delete; empty when there are no tasks". Include every class or attribute that shows an item's state. Items get no planned ids.
 - A game waits for the player's first move or a Start button before anything can be lost. For a game or anything timed or random, plan a visible status or score that player input changes predictably, and keep the rules in a pure module that can be stepped one move at a time.
-- "visualDirection": 3 to 5 sentences giving one specific look that comes from the subject, the way a designer who knows that world would do it. Name a background, text and accent colour as hex values with readable contrast, a system font stack with character, the layout, and one memorable detail. Not the stock look: no purple or blue gradients, no row of three cards, no centred white card on grey, no emoji as icons.`;
+- "visualDirection": the name of the look that suits the subject best, then two or three sentences applying it to this program: where each planned element sits, what is largest, and how its memorable detail is used here. Colours, fonts and the basic layout come with the look, so give none. The looks:
+${LOOK_CATALOGUE}
+  Example: "ledger. The bill and tip rows run down the sheet; each person's share is the last line and the largest figure."`;
 
 const PYTHON = `Python specifics
 - main.py is required, has "pure": false and exports main(argv). Its "behaviour" is the full command-line contract: each argument and option, exactly what is printed for success (line format, order, number formatting), what is printed when nothing matches, the exit code for each kind of mistake (2 unless there is a reason). Settle here anything the specification leaves open.

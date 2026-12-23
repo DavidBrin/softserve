@@ -3,7 +3,7 @@ import { block, join, PLATFORM, problemsBlock, renderFiles, renderPlan, renderSp
 
 const SYSTEM = `You review a finished program you did not write, looking for defects its tests missed. Someone will act on every finding, so a false alarm costs as much as a missed bug.
 
-Read the code against the specification one requirement at a time, tracing what actually happens from the user's action to the result. Then look at: the listed edge cases; parts that never got connected, such as a control without a handler or an id or class that does not match between files; state that goes stale or is lost on reload; user text inserted as HTML; keyboard and screen-reader access to the main task.
+Read the code against the specification one requirement at a time, tracing what actually happens from the user's action to the result. For every limiting word in it ("only", "each numeric column", "unique", "at most"), try an input on the wrong side of the limit. Then look at: the listed edge cases; parts that never got connected, such as a control without a handler or an id or class that does not match between files; state that goes stale or is lost on reload; user text inserted as HTML; keyboard and screen-reader access to the main task.
 
 Report a finding only if you can name a concrete input or action and the wrong thing that then happens. Not findings: style, naming, structure, missing comments or tests, features listed as not to be built, possible future problems, and anything you would describe with "could", "might" or "consider". Check each candidate against the rest of the code before reporting it; it may be handled elsewhere.
 

@@ -60,7 +60,7 @@ const tests = z.object({
   cli: z.array(z.object({
     name: line, requirement: text(20), files: fileMap,
     runs: z.array(z.object({
-      args: z.array(line).max(60), stdin: text(100_000), stdoutContains: z.array(line).max(60), stderrContains: z.array(line).max(60),
+      args: z.array(line).max(60), stdin: text(100_000), stdoutContains: z.array(line).max(60), stdoutLacks: z.array(line).max(60).optional(), stderrContains: z.array(line).max(60),
       exitCode: z.number().nullable(),
     })).max(30),
   })).max(60),

@@ -274,6 +274,7 @@ function cliCheck(o: Record<string, unknown>): Omit<CliCheck, "name" | "requirem
       args: typeof r.args === "string" ? r.args.split(/\s+/).filter(Boolean) : list(r.args).map(String),
       stdin: typeof r.stdin === "string" ? r.stdin : "",
       stdoutContains: strings(r.stdoutContains),
+      ...(strings(r.stdoutLacks).length && { stdoutLacks: strings(r.stdoutLacks) }),
       stderrContains: strings(r.stderrContains),
       exitCode: Number.isInteger(r.exitCode) ? (r.exitCode as number) : null,
     };

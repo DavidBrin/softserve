@@ -78,12 +78,12 @@ class T(unittest.TestCase):
 `;
   const pySpec = { ...spec, kind: "python" as const };
   it("keeps valid methods and checks cli runs", () => {
-    const g = checkTests(checks({ cli: [{ name: "runs", requirement: "R3", runs: [{ args: ["add"] }, { args: [], stdoutContains: "3" }] }, { name: "empty", requirement: "R3", runs: [{ args: [] }] }] }) + block("tests/test_calc.py", py), pySpec, pyPlan);
+    const g = checkTests(checks({ cli: [{ name: "runs", requirement: "R3", runs: [{ args: ["add"] }, { args: [], stdoutContains: "3", stdoutLacks: "4" }] }, { name: "empty", requirement: "R3", runs: [{ args: [] }] }] }) + block("tests/test_calc.py", py), pySpec, pyPlan);
     expect(g.value!.files["tests/test_calc.py"]).toContain("def test_R2_acc");
     expect(g.value!.files["tests/test_calc.py"]).not.toContain("test_bad");
     expect(g.value!.cli).toHaveLength(1);
     expect(g.value!.cli[0]!.runs[0]).toMatchObject({ exitCode: 0, stdin: "" });
-    expect(g.value!.cli[0]!.runs[1]).toMatchObject({ stdoutContains: ["3"], exitCode: null });
+    expect(g.value!.cli[0]!.runs[1]).toMatchObject({ stdoutContains: ["3"], stdoutLacks: ["4"], exitCode: null });
     expect(g.problems.join("\n")).toMatch(/test_bad/);
     expect(g.problems.join("\n")).toMatch(/empty/);
   });
