@@ -23,6 +23,7 @@ export function Result({ deps, run, verdict, takeFocus, onDownload, onNew }: {
   const failed = verdict.requirements.filter((r) => r.status === "failed").length;
   const unchecked = verdict.requirements.filter((r) => r.status === "not checked").length;
   const rest = [failed && `${failed} failed`, unchecked && `${unchecked} ${unchecked === 1 ? "was" : "were"} not checked`].filter(Boolean).join(" and ");
+  const serious = run.reviewed ? run.findings.filter((f) => f.severity === "high").length : 0;
   const tabs = [
     { id: "preview", label: web ? "Preview" : "Run", body: web ? <PreviewTab deps={deps} run={run} /> : <RunTab deps={deps} run={run} /> },
     { id: "code", label: "Code", body: <CodeTab files={files} folder={run.spec?.slug ?? ""} /> },
@@ -34,6 +35,7 @@ export function Result({ deps, run, verdict, takeFocus, onDownload, onNew }: {
       <div className="verdict">
         <h2 id="verdict" ref={heading} tabIndex={-1}>{verdict.headline}</h2>
         {rest && unchecked < verdict.total && <p className="verdict-rest">{rest}. The report says which.</p>}
+        {serious > 0 && <p className="verdict-rest">The review found {serious === 1 ? "a serious problem that is" : `${serious} serious problems that are`} still there. The report says {serious === 1 ? "what it is" : "what they are"}.</p>}
         {run.endedEarly === "calls" && <p>The build stopped at its limit of 24 model calls. This is the best version it reached.</p>}
         {run.endedEarly === "build" && <p>Some of the code never arrived whole. This is what was finished.</p>}
         <p>{unchecked < verdict.total ? "The checks were written by the same AI, so try it yourself too." : "Try it yourself before you rely on it."}</p>

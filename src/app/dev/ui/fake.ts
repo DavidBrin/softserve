@@ -111,7 +111,7 @@ function preset(name: Scenario): { state: RunState | null; saved?: RunState; liv
     case "blocked": return { state: refused("blocked", "The request was blocked.") };
     case "blocked-late": return { state: { ...upTo(run, "review", f), status: "failed", pauseReason: "blocked", error: "The request was blocked." } };
     case "elsewhere": return { state: null, saved: { ...upTo(run, "build", f), status: "running" } };
-    case "remarks": { const r = finish(run, f); const results = r.results.map((x, i) => (i === 0 ? { ...x, detail: "An uncaught error came with it: storage is full" } : x)); return { state: { ...r, results, best: { files: f.files, results, label: "final" }, findings: [], changedAfterReview: [{ file: "src/main.js", quote: "x", requirement: "R1", severity: "high", problem: "Commas were read as decimals.", failure: "" }], unmatchedFindings: 2 } }; }
+    case "remarks": { const r = finish(run, f); const results = r.results.map((x, i) => (i === 0 ? { ...x, detail: "An uncaught error came with it: storage is full" } : x)); return { state: { ...r, results, best: { files: f.files, results, label: "final" }, findings: [{ file: "src/main.js", quote: "x", requirement: "R2", severity: "high", problem: "The tip is added twice.", failure: "" }], changedAfterReview: [{ file: "src/main.js", quote: "x", requirement: "R1", severity: "high", problem: "Commas were read as decimals.", failure: "" }], unmatchedFindings: 2 } }; }
     case "input": return { state: refused("input", "Your request has 26,410 characters, attachment included. The limit is 24,000.") };
     case "stopped": return { state: { ...upTo(run, "review", f), status: "stopped" } };
     case "stopped-early": return { state: { ...upTo(run, "tests", f), status: "stopped" } };

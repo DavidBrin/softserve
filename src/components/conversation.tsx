@@ -136,7 +136,7 @@ export function Building({ run, live }: { run: RunState; live: Live }) {
   return (
     <section className="reply building">
       <h2>Building</h2>
-      <p className="estimate">Usually 2 to 6 minutes. Keep this tab open; you can come back if it closes.</p>
+      <p className="estimate">Usually 1 to 3 minutes. Keep this tab open; you can come back if it closes.</p>
       <p className="activity">{now.line}</p>
       <LivePane body={now.body} code={now.code} />
       <Log run={run} />

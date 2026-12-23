@@ -31,8 +31,8 @@ The state machine is code. A stage starts only when the previous artifact passed
 
 1. **Spec** (model, JSON). Gate: schema; 3-8 requirements `R1..`; each has "must" and given/when/then; exactly one of `quote` and `assumption`; every quote is found in the request (case, whitespace, quote marks normalised). Placeholders are `TBD`, `FIXME`, `TODO:` matched case-sensitively, never inside `quote` or `title`. Vague words and near duplicates are notes only.
    - With questions, the run pauses in `asking`. Answers or defaults become `decisions`. No model call.
-2. **Plan** (model, JSON). Gate: safe relative paths, allowed extensions, no case-only duplicates; `index.html`, `styles.css`, `src/main.js` for web, `main.py` for python; imports resolve to planned exports, no cycles; every requirement is owned by a file; at least one `pure` module with exports; web UI ids unique and kebab-case. Test files may not be planned.
-3. **Tests** (model, separate context, never sees code). Gate: every requirement has a check; unit tests import only planned exports of `pure` modules plus the allowed test API; UI targets are planned; every UI check has an expectation, and one after an interaction if it interacts; CLI runs expect something. The writer is asked to cover the edge cases under the requirement each belongs to; the report lists them as asked for, not as proven. Then the **red check**: every unit test runs against both stub sets, and is hollow only if it passes on both. UI checks run against the plan's HTML shell with empty scripts, CLI checks against a `main` that prints nothing; any that pass are hollow. Hollow checks go in `excluded`. A requirement left with nothing is "not checked", not a gate failure. The suite is hashed and the hash compared before every verify.
+2. **Plan** (model, JSON). Gate: safe relative paths, allowed extensions, no case-only duplicates; `index.html`, `styles.css`, `src/main.js` for web, `main.py` for python; imports resolve to planned exports, no cycles; every requirement is owned by a file; at least one `pure` module with exports; for web, one of eight named looks, whose exact colours, type and layout rules the builder then receives; web UI ids unique and kebab-case. Test files may not be planned.
+3. **Tests** (model, separate context, never sees code). Gate: every requirement has a check; unit tests import only planned exports of `pure` modules plus the allowed test API; UI targets are planned; every UI check has an expectation, and one after an interaction if it interacts; CLI runs expect something, and can name text that must not be printed. The writer is told to test what a limiting word in the request rules out ("only", "each numeric column"). The writer is asked to cover the edge cases under the requirement each belongs to; the report lists them as asked for, not as proven. Then the **red check**: every unit test runs against both stub sets, and is hollow only if it passes on both. UI checks run against the plan's HTML shell with empty scripts, CLI checks against a `main` that prints nothing; any that pass are hollow. Hollow checks go in `excluded`. A requirement left with nothing is "not checked", not a gate failure. The suite is hashed and the hash compared before every verify.
 4. **Build** (model, one writer). Batches of at most 4 files in dependency order; each batch sees the finished files. Gate per file: arrived whole, parses, has the planned exports, no undeclared files, no "rest of the code" placeholders, no remote loads (`src`, `<link href>`, `import`, `fetch`, CSS `url()` and `@import`; the `www.w3.org` namespaces and plain links are fine). Imports may use any existing export of a planned file, and any stdlib module in python; unplanned ones are notes. UI ids are checked once after the last batch, as notes. Only failing files are requested again.
 5. **Verify** (code): static, boot, unit, then ui or cli. If static fails to load, later layers are `skipped`. Failures go to **repair**: root cause, then edits or whole files. It may dispute a test instead; the **judge** sees only spec, plan and that test. An upheld dispute goes in `excluded` as `disputed`. The best snapshot is kept, compared by failures in static, boot, unit, ui/cli order, a skipped layer ranking below any run layer. Stops early when neither files nor failures changed.
 6. **Review** (model, clean context). Each finding needs an exact quote; code drops those whose quote is not in the file. High findings get one repair round and a full re-verify; a worse result is rolled back. Low findings are reported only.
@@ -45,7 +45,9 @@ The state machine is code. A stage starts only when the previous artifact passed
 | build | keep whole files, set `best`, go to verify, `endedEarly: "build"` |
 | repair does not apply | counts as a round; its problems go to the next one |
 | judge | the check stays failed |
-| review unreadable | "not reviewed" |
+| review unreadable or refused | "not reviewed" |
+| Gemini refuses during repair | package the best snapshot, and say why |
+| red check cannot run | retried once, then stated in the report |
 | call 22 | package the best snapshot, `endedEarly: "calls"` |
 
 ## 4. Model output formats
@@ -97,6 +99,7 @@ SEARCH must match exactly once: exact first, then ignoring indentation and trail
 - A model is abandoned on 429, 5xx, or 20 s with neither thought nor text (thought summaries are switched on so a thinking model shows life; they are never forwarded). The whole ladder gets 75 s to produce a first byte. `maxDuration` is 300.
 - The client remembers failures: 2 minutes for busy, until midnight Pacific for a daily quota, and sends them as `skip`. If every model is skipped or fails for quota, the kind is `quota`. Once text has been sent, a dropped stream is an error; the client retries the step twice, avoiding that model.
 - Region: requests from the EEA, UK and Switzerland get `region`, because Google's free tier may not serve them.
+- A request body over 700,000 characters is refused.
 - Rate: 40 steps per 10 minutes per address, in memory, best effort.
 - The key is only ever in the server environment and the `x-goog-api-key` header.
 
@@ -104,13 +107,14 @@ SEARCH must match exactly once: exact first, then ignoring indentation and trail
 
 An `<iframe sandbox="allow-scripts allow-forms">` with `srcdoc`, never `allow-same-origin`. Policy: `default-src 'none'`, inline and data scripts and styles, data and blob images, `worker-src data: blob:`, `form-action 'none'`; python adds `https://cdn.jsdelivr.net` to `script-src` and `connect-src`, and `'wasm-unsafe-eval'`.
 
-- Page modules load through an import map of data URLs.
+- Preview modules load through an import map of data URLs. Checked pages use blob modules made inside the frame.
 - Workers are `new Worker("data:text/javascript,...", {type: "module"})`. Import maps do not reach workers, so specifiers are rewritten to nested data URLs in dependency order. The two node modules map to shims. Pyodide only starts in this kind of worker.
 - **Loop guard.** acorn adds a guard to every loop. It counts continuous synchronous time and throws after 2 s; the clock resets after every `await`, `yield` and `for await` step. Python relies on the worker being terminated.
 - Limits: unit tests 10 s, python 40 s plus loading, one UI check 15 s.
 - Stand-ins: `localStorage`, `sessionStorage`, `alert`, `confirm` (true), `prompt` (its default or "").
 - `ui()` returns `boot:start` first, even with no checks: no uncaught error, something visible. `expect*` polls for up to 1 s. What must not appear is matched as whole words, so "age" does not match "average". `type` sets the value and fires `input` and `change`. `press` Enter in a form field submits the form unless keydown was cancelled; Enter or Space on a button clicks it.
-- Results arrive by `postMessage`, accepted only from that frame with that run's nonce.
+- Results arrive by `postMessage`, accepted only from that frame with that run's nonce. Tested web code has no `postMessage` of its own. Python shares one interpreter with its runner, so code that sets out to forge a result there could.
+- An uncaught exception always fails a CLI check, whatever exit code was expected.
 
 ## 7. Interface
 
@@ -119,11 +123,11 @@ One conversation. The visitor's request is a message; the build, its questions a
 - **Empty**: name, one sentence, three example requests that fill the composer, the file rules beside Attach, and a notice: "Google may read and train on what you send. Leave out anything private."
 - **Questions**: a fieldset of radios per question, default selected, plus "Something else" with a text field. One button: "Build it".
 - **What I will build**: kind, summary, requirements, assumptions, non-goals. Appears with the spec. Requirements later show passed, failed or not checked, in words.
-- **Building**: "Step N of 7", the stage name, what is being written, elapsed time, "Usually 2 to 6 minutes. Keep this tab open; you can come back if it closes.", Stop. The log is collapsed.
+- **Building**: "Step N of 7", the stage name, what is being written, elapsed time, "Usually 1 to 3 minutes. Keep this tab open; you can come back if it closes.", Stop. The log is collapsed.
 - **Result**: the verdict, Download, and tabs Preview / Code / Report. Python has a run panel pre-filled from the first passing CLI check.
 - After a result: "Start a new request". Follow-up edits are out of scope for v1.
 
-Verdict wording: "7 of 8 requirements passed their checks." Never "all correct". Below it: "The checks were written by the same AI, so try it yourself too."
+Verdict wording: "7 of 8 requirements passed their checks." Never "all correct". A serious review finding that is still open is said right below it. Below it: "The checks were written by the same AI, so try it yourself too."
 
 | Situation | Message says | Kept | Actions |
 |---|---|---|---|
@@ -152,6 +156,8 @@ The report is written from recorded facts: each requirement as passed, failed or
 Vitest for gates, parser, ladder, packaging and the state machine (with a scripted model and runner). Playwright runs the real runner in Chromium and WebKit, opens `open-me.html` from disk, and does one full build against a stubbed `/api/step`. A live run against Gemini is a manual script.
 
 ## 10. Slices
+
+Who built what, when the work was split between agents.
 
 | Slice | Owns |
 |---|---|

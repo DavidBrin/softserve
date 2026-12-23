@@ -284,6 +284,7 @@ test.describe("situations", () => {
 
   test("the report shows remarks on passes and what became of review findings", async ({ page }) => {
     await open(page, "remarks");
+    await expect(page.locator(".verdict")).toContainText("The review found a serious problem that is still there.");
     await page.getByRole("tab", { name: "Report" }).click();
     const report = page.locator(".report");
     await expect(report).toContainText("An uncaught error came with it: storage is full");

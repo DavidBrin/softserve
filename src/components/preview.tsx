@@ -26,7 +26,7 @@ export function PreviewTab({ deps, run }: { deps: UiDeps; run: RunState }) {
   return (
     <dialog ref={dialog} open className="preview" role={large ? "dialog" : "group"} aria-label="Preview of the software" data-large={large} onCancel={(e) => { e.preventDefault(); setLarge(false); }}>
       <div className="panel-bar">
-        <p>This is running in your browser.</p>
+        <p>Running in your browser</p>
         <button type="button" className="button small" onClick={() => setStarts(starts + 1)}>Restart</button>
         <button type="button" className="button small" ref={toggle} onClick={() => setLarge(!large)}>{large ? "Make smaller" : "Open larger"}</button>
       </div>
