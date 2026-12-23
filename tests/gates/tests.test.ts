@@ -23,6 +23,12 @@ describe("checkTests (web)", () => {
     expect(g.value!.ui).toHaveLength(2);
     expect(g.value!.ui[0]!.steps[1]).toEqual({ do: "click", target: "add-button" });
   });
+  it.each([["fenced", "```json\n", "\n```\n"], ["bare", "", "\n"]])("reads %s checks whose markers were forgotten, with test files after them", (_n, open, close) => {
+    const g = run(open + JSON.stringify({ ui }) + close + block("tests/store.test.js", unit));
+    expect(g.problems).toEqual([]);
+    expect(g.value!.ui).toHaveLength(2);
+    expect(Object.keys(g.value!.files)).toEqual(["tests/store.test.js"]);
+  });
   it("names a requirement with no check", () => {
     const g = run(checks({ ui }));
     expect(g.problems).toContain('R3 has no check; add a ui or unit check with requirement "R3"');

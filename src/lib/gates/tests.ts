@@ -289,7 +289,9 @@ function parseChecks(raw: string): { value: unknown } | { error: string } | null
   const text = lf(raw);
   const marked = /={2,}[ \t]*CHECKS[ \t]*={2,}[ \t]*\n([\s\S]*?)(?=\n[ \t]*={2,}[ \t]*(?:END|FILE)\b|$)/i.exec(text);
   if (marked) return readJson(marked[1]!);
-  return /^\s*(```\w*\s*)?\{/.test(text) ? readJson(text) : null;
+  // Markers forgotten: take the JSON in front of the first file block.
+  const head = text.split(/^[ \t]*={2,}[ \t]*FILE\b/im)[0]!;
+  return /^\s*(```\w*\s*)?\{/.test(head) ? readJson(head) : null;
 }
 
 export const checkTests: Gates["checkTests"] = (raw, spec, plan) => {

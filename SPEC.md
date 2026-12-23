@@ -93,7 +93,7 @@ SEARCH must match exactly once: exact first, then ignoring indentation and trail
 
 `POST /api/step` with `{role, payload, strong, skip}`, validated by zod. The server owns all prompts, so it is not an open proxy. It answers with server-sent events: `model`, `text` (delta), `done` (`truncated`, usage), `error` (`kind`, message), and a comment every 10 s.
 
-- **Ladders.** Strong: 3.8 Flash, 4 Hydrogen, 3.6 Flash, then the lite pair. Fast: 3.5 Flash-Lite, 3.1 Flash-Lite, then 3.8 Flash. Plan, build and repair start strong; the rest start fast.
+- **Ladders.** Strong: 3.8 Flash, Helium, 4 Hydrogen, then the lite pair. Fast: 3.5 Flash-Lite, 3.1 Flash-Lite, then 3.8 Flash. Plan, build and repair start strong; the rest start fast.
 - A model is abandoned on 429, 5xx, or 20 s with neither thought nor text (thought summaries are switched on so a thinking model shows life; they are never forwarded). The whole ladder gets 75 s to produce a first byte. `maxDuration` is 300.
 - The client remembers failures: 2 minutes for busy, until midnight Pacific for a daily quota, and sends them as `skip`. If every model is skipped or fails for quota, the kind is `quota`. Once text has been sent, a dropped stream is an error and the client retries the step twice.
 - Region: requests from the EEA, UK and Switzerland get `region`, because Google's free tier may not serve them.

@@ -22,7 +22,7 @@ function start(gemini: ReturnType<typeof fakeGemini>, opts: { skip?: string[]; r
 
 describe("ladder", () => {
   it("has the agreed model order", () => {
-    expect(STRONG).toEqual(["gemini-3.8-flash", "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]);
+    expect(STRONG).toEqual(["gemini-3.8-flash", "gemini-helium", "gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]);
     expect([...FAST].sort()).toEqual(["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash"]);
     for (const role of ["plan", "build", "repair"] as const) expect(roleConfig(role, false).ladder).toBe(STRONG);
     for (const role of ["spec", "tests", "judge", "review"] as const) {
