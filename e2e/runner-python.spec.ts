@@ -75,6 +75,25 @@ test("command-line checks: files, stdin, exit codes, tracebacks", async ({ page 
   expect(r[5]!.file).toBe("store.py");
 });
 
+test("a crash never counts as a reported error; a chosen exit code does", async ({ page }) => {
+  const check = (name: string, args: string[], stderrContains: string[] = [], exitCode: number | null = 1): CliCheck => ({ name, requirement: "R1", files: {}, runs: [once(args, [], { exitCode, stderrContains })] });
+  const [ran, dead] = await using(page, async (lib, a) => {
+    const runner = lib.createRunner();
+    return [await runner.cli({ "main.py": a.main }, a.checks), await runner.cli({ "main.py": "import nothing_here\ndef main(argv): return 1\n" }, a.checks.slice(0, 1))] as const;
+  }, {
+    main: `import sys
+def main(argv):
+    if argv[0] == "return": return 1
+    if argv[0] == "exit": sys.exit("no such file")
+    print(open(argv[0]).read())
+`,
+    checks: [check("missing file", ["gone.txt"]), check("named in stderr", ["gone.txt"], ["FileNotFoundError"]), check("any code", ["gone.txt"], ["gone.txt"], null), check("returned", ["return"]), check("exited", ["exit"], ["no such file"])],
+  });
+  expect(brief(ran)).toEqual(["cli:missing file fail throw", "cli:named in stderr fail throw", "cli:any code fail throw", "cli:returned pass", "cli:exited pass"]);
+  expect(ran[0]!.detail).toContain("Problem: it ended with an uncaught exception");
+  expect(brief(dead)).toEqual(["cli:missing file fail load"]);
+});
+
 test("unittest: causes, isolation between files, patched library functions", async ({ page }) => {
   const r = await using(page, (lib, a) => lib.createRunner().unit("python", a.files, a.tests), {
     files: APP, tests: {
@@ -107,6 +126,7 @@ class T(unittest.TestCase):
     },
   });
   expect(brief(r)).toEqual(["unit:test_R1_ok pass", "unit:test_R2_differs fail assert", "unit:test_R3_raises fail throw", "unit:test_R4_sub fail assert", "unit:test_R5_dirty pass", "unit:test_R1_clean pass", "unit:tests/test_c.py fail load", "unit:test_R1_x fail throw"]);
+  expect(r.map((x) => x.testFile)).toEqual([...Array(5).fill("tests/test_a.py"), "tests/test_b.py", "tests/test_c.py", "tests/test_d.py"]);
   expect(r[1]!.detail).toContain("[1, 2] != [1, 3]");
   expect(r[1]!.requirement).toBe("R2");
   expect(r[2]!.file).toBe("store.py");
@@ -157,5 +177,6 @@ test("inspect: syntax, exports and imports; runaway recursion; no Python availab
   await page.route(/jsdelivr/, (route) => route.abort());
   const off = await using(page, (lib, f) => lib.createRunner({ limits: { load: 4000 } }).unit("python", f, { "tests/test_x.py": "" }), APP);
   expect(brief(off)).toEqual(["unit:tests/test_x.py skipped"]);
+  expect(off[0]!.testFile).toBe("tests/test_x.py");
   expect(off[0]!.detail).toContain("Python could not be started");
 });

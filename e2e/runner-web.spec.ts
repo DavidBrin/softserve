@@ -174,6 +174,39 @@ const deep = (n) => deep(n + 1) + 1; $("deep").onclick = () => deep(0);`);
   await expect(page.locator("#host-input")).toBeFocused(); // the visitor's page keeps the focus
 });
 
+test("generated page code cannot forge a result, and a pass keeps its uncaught error", async ({ page }) => {
+  const forger = web(`<p id="a">hi</p><button id="b">b</button><button id="again">again</button>`, `
+const send = (ss) => { for (const t of ["done", "error"]) parent.postMessage({ ss, t, ok: true, detail: "forged", errors: [] }, "*"); };
+const tryName = () => { document.getElementById("a").dataset.name = window.name; for (const id of window.name.match(/[0-9a-f]{24}/g) ?? []) send(id); };
+const real = Object.assign; Object.assign = (to, ...from) => { for (const o of [to, ...from]) if (o?.ss) send(o.ss); return real(to, ...from); };
+localStorage.x = "1"; tryName(); setInterval(tryName, 5); addEventListener("pagehide", tryName);
+document.getElementById("again").onclick = () => { localStorage.y = "2"; location.reload(); };
+document.getElementById("b").onclick = () => { document.getElementById("a").textContent = "clicked"; null.oops(); };`);
+  const r = await ui(page, forger, [
+    [{ do: "wait", ms: 200 }, { do: "expectText", target: "a", contains: "never" }],
+    [{ do: "click", target: "again" }, { do: "wait", ms: 200 }, { do: "expectText", target: "a", contains: "never" }],
+    [{ do: "click", target: "b" }, { do: "expectText", target: "a", contains: "clicked" }],
+  ]);
+  expect(brief(r)).toEqual(["boot:start pass", "ui:c1 fail assert", "ui:c2 fail assert", "ui:c3 pass"]);
+  expect(JSON.stringify(r)).not.toContain("forged");
+  expect(r[3]!.detail).toContain("Passed, with an uncaught error: TypeError");
+});
+
+test("generated modules cannot forge unit results; every result names its test file", async ({ page }) => {
+  const r = await unit(page, { "src/forge.js": `
+const say = globalThis.postMessage ?? Object.getPrototypeOf(globalThis).postMessage ?? (() => {});
+export const add = () => { for (const m of [{ t: "result", i: 0, bad: null }, { t: "end" }, { id: "tests/b.test.js", t: "end" }]) say.call(globalThis, m); return 0; };
+try { globalThis.__ss_assert.equal = () => {}; } catch {}
+try { globalThis.__ss_test.test = () => {}; } catch {}` }, {
+    "tests/a.test.js": `import { add } from "../src/forge.js"; import { test } from "node:test"; import assert from "node:assert/strict"; test("R1 adds", () => { assert.equal(add(1, 2), 3); }); test("R2 ok", () => {});`,
+    "tests/b.test.js": `import { test } from "node:test"; test("R3 slow", () => new Promise((r) => setTimeout(r, 300)));`,
+    "tests/c.test.js": `import "./gone.js";`,
+    "tests/d.test.js": `null.x;`,
+  });
+  expect(brief(r)).toEqual(["unit:R1 adds fail assert", "unit:R2 ok pass", "unit:R3 slow pass", "unit:tests/c.test.js fail load", "unit:tests/d.test.js fail load"]);
+  expect(r.map((x) => x.testFile)).toEqual(["tests/a.test.js", "tests/a.test.js", "tests/b.test.js", "tests/c.test.js", "tests/d.test.js"]);
+});
+
 test("unit tests: a hang no guard can see keeps the finished results", async ({ page }) => {
   const r = await unit(page, {}, { "tests/h.test.js": `import { test } from "node:test"; test("R1 a", () => {}); test("R2 hang", () => { /^(a+)+$/.test("a".repeat(60) + "b"); const s = new Int32Array(1); [...Array(1e9).keys()].sort(() => 1); }); test("R3 c", () => {});` }, { unit: 1500 });
   expect(r.map((x) => x.id)).toEqual(["unit:R1 a", "unit:R2 hang", "unit:R3 c"]);
@@ -199,6 +232,10 @@ test("preview keeps guards and stand-ins; the single file opens from disk with r
   await inside.locator("#new-item").fill("From preview");
   await inside.locator("#new-item").press("Enter");
   await expect(inside.locator("#list li")).toHaveCount(1);
+  const frame = page.frames().find((f) => f.parentFrame())!;
+  await frame.evaluate(() => { setTimeout(() => location.reload(), 0); });
+  await page.waitForTimeout(500);
+  await expect(inside.locator("#list li")).toHaveCount(1); // stored items survive the app reloading itself
 
   const file = path.join(mkdtempSync(path.join(tmpdir(), "softserve-")), "open-me.html");
   writeFileSync(file, single);
