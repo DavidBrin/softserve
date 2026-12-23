@@ -1,0 +1,76 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { RunState } from "@/lib/types";
+import { CodeTab } from "./code";
+import type { UiDeps, VerdictView } from "./deps";
+import { PreviewTab } from "./preview";
+import { ReportTab } from "./report";
+import { RunTab } from "./run-panel";
+import { folderFiles, zipName } from "./words";
+
+export const verdictText = (v: VerdictView) => `${v.passed} of ${v.total} requirements passed their checks.`;
+
+export function Result({ deps, run, verdict, takeFocus, onDownload, onNew }: {
+  deps: UiDeps; run: RunState; verdict: VerdictView; takeFocus: boolean; onDownload: () => void; onNew: () => void;
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!takeFocus) return;
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView({ block: "start" });
+  }, [takeFocus]);
+
+  const web = run.spec?.kind !== "python";
+  const files = folderFiles(run);
+  const failed = Object.values(verdict.byRequirement).filter((s) => s === "failed").length;
+  const unchecked = Object.values(verdict.byRequirement).filter((s) => s === "not checked").length;
+  const rest = [failed && `${failed} failed`, unchecked && `${unchecked} ${unchecked === 1 ? "was" : "were"} not checked`].filter(Boolean).join(" and ");
+  const tabs = [
+    { id: "preview", label: web ? "Preview" : "Run", body: web ? <PreviewTab deps={deps} run={run} /> : <RunTab deps={deps} run={run} /> },
+    { id: "code", label: "Code", body: <CodeTab files={files} folder={run.spec?.slug ?? ""} /> },
+    { id: "report", label: "Report", body: <ReportTab run={run} verdict={verdict} /> },
+  ];
+
+  return (
+    <section className="result" aria-labelledby="verdict">
+      <div className="verdict">
+        <h2 id="verdict" ref={heading} tabIndex={-1}>{verdictText(verdict)}</h2>
+        {rest && <p className="verdict-rest">{rest}. The report says which.</p>}
+        {run.endedEarly === "calls" && <p>The build stopped at its limit of 24 model calls. This is the best version it reached.</p>}
+        {run.endedEarly === "build" && <p>Some of the code never arrived whole. This is what was finished.</p>}
+        <p>The checks were written by the same AI, so try it yourself too.</p>
+        <div className="actions">
+          <button type="button" className="button primary download" disabled={!run.output} onClick={onDownload}>Download {zipName(run)}</button>
+          <button type="button" className="button" onClick={onNew}>Start a new request</button>
+        </div>
+        <p className="how-to-run">{web ? <>Unzip it and double-click <code>open-me.html</code> to use it.</> : <>Unzip it and run <code>python3 main.py</code> inside the folder.</>}</p>
+      </div>
+      <Tabs tabs={tabs} />
+    </section>
+  );
+}
+
+function Tabs({ tabs }: { tabs: { id: string; label: string; body: React.ReactNode }[] }) {
+  const [active, setActive] = useState(tabs[0]?.id);
+  const row = useRef<HTMLDivElement>(null);
+  function key(e: React.KeyboardEvent) {
+    const at = tabs.findIndex((t) => t.id === active);
+    const to = { ArrowRight: (at + 1) % tabs.length, ArrowLeft: (at + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    setActive(tabs[to]?.id);
+    row.current?.querySelectorAll<HTMLElement>("[role=tab]")[to]?.focus();
+  }
+  return (
+    <div className="workspace">
+      <div className="tabs" role="tablist" aria-label="The software" ref={row} onKeyDown={key}>
+        {tabs.map((t) => <button key={t.id} type="button" role="tab" id={`tab-${t.id}`} aria-controls={`panel-${t.id}`} aria-selected={t.id === active} tabIndex={t.id === active ? 0 : -1} onClick={() => setActive(t.id)}>{t.label}</button>)}
+      </div>
+      {tabs.map((t) => <div key={t.id} role="tabpanel" id={`panel-${t.id}`} aria-labelledby={`tab-${t.id}`} hidden={t.id !== active} className="panel">{t.body}</div>)}
+    </div>
+  );
+}
+
+export function useVerdict(deps: UiDeps | null, run: RunState | null): VerdictView | null {
+  const ready = !!run?.spec && (run.status === "done" || (run.best?.results ?? run.results).length > 0);
+  return useMemo(() => (deps && run && ready ? deps.verdict(run) : null), [deps, run, ready, run?.updatedAt]);
+}
