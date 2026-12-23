@@ -14,17 +14,21 @@ export const LABELS: Record<Action, string> = {
 export function situation(run: RunState, reopened: boolean): Situation | null {
   const what: Action[] = hasSnapshot(run) ? ["download"] : [];
   if (reopened) return { id: "reopened", title: "You have an unfinished build", body: "Everything up to the last finished step was saved in this browser.", actions: ["continue", "restart"] };
-  if (run.status === "failed") return { id: "failed", title: "This could not be turned into a workable plan", body: run.error ?? "The answers kept failing the same checks.", actions: ["edit", "again"] };
+  if (run.status === "failed") {
+    switch (run.pauseReason) {
+      case "region": return { id: "region", title: "Google's free tier is not available where you are", body: "softserve runs on that free tier, so it cannot build for you here. Your request is above if you want to copy it.", actions: [] };
+      case "blocked": return { id: "blocked", title: "Gemini declined this request", body: "Its safety filter turned it down. Reword the request and send it again.", actions: ["edit"] };
+      case "input": return { id: "input", title: "There is a problem with this request", body: run.error ?? "The request could not be read. Change it and send it again.", actions: ["edit"] };
+    }
+    return { id: "failed", title: what.length ? "This build failed" : "This could not be turned into a workable plan", body: run.error ?? "The answers kept failing the same checks.", actions: ["edit", "again", ...what] };
+  }
   const stopped: Situation = { id: "stopped", title: "You stopped this build", body: "Everything finished so far is kept. Continue picks up at the same step.", actions: ["continue", ...what, "restart"] };
   if (run.status === "stopped") return stopped;
   if (run.status !== "paused") return null;
   switch (run.pauseReason) {
     case "quota": return { id: "quota", title: "Today's free allowance is used up", body: `It resets at ${quotaReset()}. Everything so far is kept: reload this page after that to continue.`, actions: [...what, "restart"] };
-    case "region": return { id: "region", title: "Google's free tier is not available where you are", body: "softserve runs on that free tier, so it cannot build for you here. Your request is above if you want to copy it.", actions: [] };
-    case "blocked": return { id: "blocked", title: "Gemini declined this request", body: "Its safety filter turned it down. Reword the request and send it again.", actions: ["edit"] };
-    case "input": return { id: "input", title: "There is a problem with this request", body: run.error ?? "The request could not be read. Change it and send it again.", actions: ["edit"] };
     case "network": return { id: "network", title: "The connection dropped", body: "Everything so far is kept.", actions: ["retry", "stop"], retrying: true };
-    case "server": return { id: "server", title: "The softserve server did not answer properly", body: "Everything so far is kept.", actions: ["retry", "stop"], retrying: true };
+    case "server": return { id: "server", title: "The softserve server did not answer properly", body: `${run.error ? `It said: ${run.error} ` : ""}Everything so far is kept.`, actions: ["retry", "stop"], retrying: true };
     case "rate": return { id: "rate", title: "Too many requests in a short time", body: "Everything so far is kept.", actions: ["retry", "stop"], retrying: true };
     case "busy": return { id: "busy", title: "Gemini is busy", body: "Everything so far is kept.", actions: ["retry", "stop"], retrying: true };
     default: return stopped;

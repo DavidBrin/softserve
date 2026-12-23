@@ -52,12 +52,12 @@ test.describe("first screen", () => {
   test("an empty or short request says what to do and keeps the text", async ({ page }) => {
     await open(page, "empty");
     await page.getByRole("button", { name: "Send" }).click();
-    await expect(page.locator("#request-error")).toHaveText("Describe what the program should do first.");
+    await expect(page.locator("#request-error")).toHaveText(/Say what you would like built/);
     await expect(box(page)).toBeFocused();
     await expect(box(page)).toHaveAttribute("aria-invalid", "true");
     await box(page).fill("a clock");
     await box(page).press("Enter");
-    await expect(page.locator("#request-error")).toContainText("too short");
+    await expect(page.locator("#request-error")).toContainText("only 7 characters");
     await expect(box(page)).toHaveValue("a clock");
   });
 });
@@ -68,19 +68,19 @@ test.describe("attachments", () => {
     await box(page).fill("Build what the file says");
     const error = page.locator("#request-error");
     await attach(page, "photo.png", "x");
-    await expect(error).toContainText("photo.png is not a plain-text type");
+    await expect(error).toContainText("photo.png\" is not a supported type");
     await expect(announced(page)).toContainText("photo.png");
     await attach(page, "blank.txt", "");
-    await expect(error).toContainText("blank.txt is empty");
+    await expect(error).toContainText("blank.txt\" is empty");
     await attach(page, "fake.txt", Buffer.from([65, 0, 66]));
-    await expect(error).toContainText("not plain text");
+    await expect(error).toContainText("not a plain text file");
     await attach(page, "big.csv", Buffer.alloc(201 * 1024, 65));
     await expect(error).toContainText("big.csv is 201 KB");
-    await attach(page, "long.txt", "word ".repeat(5000));
+    await attach(page, "long.txt", "word ".repeat(4797));
     await expect(error).toBeHidden();
     await expect(page.locator(".count")).toContainText("of 24,000 characters used");
     await page.getByRole("button", { name: "Send" }).click();
-    await expect(error).toContainText("24,000 or fewer");
+    await expect(error).toContainText("The limit is 24,000");
     await expect(box(page)).toHaveValue("Build what the file says");
   });
 
@@ -199,6 +199,7 @@ test.describe("building", () => {
 
 const rows: [state: string, title: string, body: RegExp, actions: string[]][] = [
   ["busy", "Gemini is busy", /Retrying in \d+ s/, ["Retry now", "Stop"]],
+  ["busy-stuck", "Gemini is busy", /has not recovered/, ["Retry now", "Stop"]],
   ["rate", "Too many requests in a short time", /Retrying in \d+ s/, ["Retry now", "Stop"]],
   ["network", "The connection dropped", /Retrying in \d+ s/, ["Retry now", "Stop"]],
   ["server", "The softserve server did not answer properly", /Retrying in \d+ s/, ["Retry now", "Stop"]],
@@ -210,6 +211,7 @@ const rows: [state: string, title: string, body: RegExp, actions: string[]][] = 
   ["stopped", "You stopped this build", /Continue picks up/, ["Continue", "Download what exists", "Start over"]],
   ["stopped-early", "You stopped this build", /Continue picks up/, ["Continue", "Start over"]],
   ["failed", "This could not be turned into a workable plan", /fewer than 3 requirements/, ["Edit request", "Try again"]],
+  ["failed-late", "This build failed", /no result can be trusted/, ["Edit request", "Try again", "Download what exists"]],
   ["reopened", "You have an unfinished build", /saved in this browser/, ["Continue", "Start over"]],
 ];
 test.describe("situations", () => {
@@ -285,6 +287,17 @@ test.describe("situations", () => {
     await page.getByRole("button", { name: "Download what exists" }).click();
     expect((await waiting).suggestedFilename()).toBe("bill-splitter.zip");
     await expect(page.getByRole("tab", { name: "Preview" })).toBeVisible();
+  });
+
+  test("Try again restarts a failed build", async ({ page }) => {
+    await open(page, "failed", 0.1);
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.locator(".swirl")).toHaveAttribute("data-state", "pouring");
+  });
+
+  test("a region refusal is not a dead end after a reload", async ({ page }) => {
+    await open(page, "reopened-region");
+    await expect(box(page)).toHaveValue(/splits a restaurant bill/);
   });
 
   test("a finished build is shown again after a reload, without moving focus", async ({ page }) => {
@@ -373,7 +386,7 @@ test.describe("result", () => {
 test.describe("fit", () => {
   test("nothing scrolls sideways at 320 px, and targets are at least 24 px", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
-    for (const state of ["empty", "questions", "build", "busy", "stopped", "failed", "partial", "python", "storage"]) {
+    for (const state of ["empty", "questions", "build", "busy", "stopped", "failed-late", "partial", "python", "storage"]) {
       await open(page, state, 0.1);
       await expect(page.locator("main > *").first()).toBeVisible();
       const tabs = await page.getByRole("tab").all();

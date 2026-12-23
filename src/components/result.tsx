@@ -1,16 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RunState } from "@/lib/types";
 import { CodeTab } from "./code";
-import type { UiDeps, VerdictView } from "./deps";
+import type { Outcome } from "@/lib/engine";
+import type { UiDeps } from "./deps";
 import { PreviewTab } from "./preview";
 import { ReportTab } from "./report";
 import { RunTab } from "./run-panel";
 import { folderFiles, zipName } from "./words";
 
-export const verdictText = (v: VerdictView) => `${v.passed} of ${v.total} requirements passed their checks.`;
-
 export function Result({ deps, run, verdict, takeFocus, onDownload, onNew }: {
-  deps: UiDeps; run: RunState; verdict: VerdictView; takeFocus: boolean; onDownload: () => void; onNew: () => void;
+  deps: UiDeps; run: RunState; verdict: Outcome; takeFocus: boolean; onDownload: () => void; onNew: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -21,8 +20,8 @@ export function Result({ deps, run, verdict, takeFocus, onDownload, onNew }: {
 
   const web = run.spec?.kind !== "python";
   const files = folderFiles(run);
-  const failed = Object.values(verdict.byRequirement).filter((s) => s === "failed").length;
-  const unchecked = Object.values(verdict.byRequirement).filter((s) => s === "not checked").length;
+  const failed = verdict.requirements.filter((r) => r.status === "failed").length;
+  const unchecked = verdict.requirements.filter((r) => r.status === "not checked").length;
   const rest = [failed && `${failed} failed`, unchecked && `${unchecked} ${unchecked === 1 ? "was" : "were"} not checked`].filter(Boolean).join(" and ");
   const tabs = [
     { id: "preview", label: web ? "Preview" : "Run", body: web ? <PreviewTab deps={deps} run={run} /> : <RunTab deps={deps} run={run} /> },
@@ -33,16 +32,16 @@ export function Result({ deps, run, verdict, takeFocus, onDownload, onNew }: {
   return (
     <section className="result" aria-labelledby="verdict">
       <div className="verdict">
-        <h2 id="verdict" ref={heading} tabIndex={-1}>{verdictText(verdict)}</h2>
-        {rest && <p className="verdict-rest">{rest}. The report says which.</p>}
+        <h2 id="verdict" ref={heading} tabIndex={-1}>{verdict.headline}</h2>
+        {rest && unchecked < verdict.total && <p className="verdict-rest">{rest}. The report says which.</p>}
         {run.endedEarly === "calls" && <p>The build stopped at its limit of 24 model calls. This is the best version it reached.</p>}
         {run.endedEarly === "build" && <p>Some of the code never arrived whole. This is what was finished.</p>}
-        <p>The checks were written by the same AI, so try it yourself too.</p>
+        <p>{unchecked < verdict.total ? "The checks were written by the same AI, so try it yourself too." : "Try it yourself before you rely on it."}</p>
         <div className="actions">
           <button type="button" className="button primary download" disabled={!run.output} onClick={onDownload}>Download {zipName(run)}</button>
           <button type="button" className="button" onClick={onNew}>Start a new request</button>
         </div>
-        <p className="how-to-run">{web ? <>Unzip it and double-click <code>open-me.html</code> to use it.</> : <>Unzip it and run <code>python3 main.py</code> inside the folder.</>}</p>
+        <p className="how-to-run">{web && !files["open-me.html"] ? "Unzip it and follow README.md to open it." : web ? <>Unzip it and double-click <code>open-me.html</code> to use it.</> : <>Unzip it and run <code>python3 main.py</code> inside the folder.</>}</p>
       </div>
       <Tabs tabs={tabs} />
     </section>
@@ -70,7 +69,7 @@ function Tabs({ tabs }: { tabs: { id: string; label: string; body: React.ReactNo
   );
 }
 
-export function useVerdict(deps: UiDeps | null, run: RunState | null): VerdictView | null {
+export function useVerdict(deps: UiDeps | null, run: RunState | null): Outcome | null {
   const ready = !!run?.spec && (run.status === "done" || (run.best?.results ?? run.results).length > 0);
   return useMemo(() => (deps && run && ready ? deps.verdict(run) : null), [deps, run, ready, run?.updatedAt]);
 }

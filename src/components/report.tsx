@@ -1,9 +1,9 @@
 import type { RunState } from "@/lib/types";
-import { Log, Status } from "./conversation";
-import type { VerdictView } from "./deps";
+import type { Outcome } from "@/lib/engine";
+import { Log, Status, statusOf } from "./conversation";
 import { finalResults, plural } from "./words";
 
-export function ReportTab({ run, verdict }: { run: RunState; verdict: VerdictView }) {
+export function ReportTab({ run, verdict }: { run: RunState; verdict: Outcome }) {
   const spec = run.spec;
   if (!spec) return <p className="empty-panel">There is no spec to report on.</p>;
   const results = finalResults(run);
@@ -11,11 +11,11 @@ export function ReportTab({ run, verdict }: { run: RunState; verdict: VerdictVie
   const failures = (id: string) => results.filter((r) => r.requirement === id && r.status === "fail" && !excluded.has(r.id));
   const loose = results.filter((r) => !r.requirement && r.status === "fail" && !excluded.has(r.id));
   const skipped = results.filter((r) => r.status === "skipped").length;
-  const unchecked = spec.requirements.filter((r) => (verdict.byRequirement[r.id] ?? "not checked") === "not checked");
+  const unchecked = spec.requirements.filter((r) => statusOf(verdict, r.id) === "not checked");
   const assumptions = spec.requirements.filter((r) => r.assumption);
   const models = [...new Set(run.calls.map((c) => c.model))];
   const name = (id: string) => id.replace(/^\w+:/, "");
-  const nothingMissing = !unchecked.length && !run.excluded.length && !skipped && run.reviewed;
+  const nothingMissing = !unchecked.length && !run.excluded.length && !skipped && !spec.edgeCases.length && run.reviewed;
 
   return (
     <div className="report">
@@ -24,7 +24,7 @@ export function ReportTab({ run, verdict }: { run: RunState; verdict: VerdictVie
         {spec.requirements.map((r) => (
           <li key={r.id}>
             <div><span>{r.statement}</span>{failures(r.id).map((f) => <p key={f.id} className="why">{f.name}: {f.detail}</p>)}</div>
-            <Status status={verdict.byRequirement[r.id] ?? "not checked"} />
+            <Status status={statusOf(verdict, r.id)} />
           </li>
         ))}
       </ul>
@@ -35,7 +35,8 @@ export function ReportTab({ run, verdict }: { run: RunState; verdict: VerdictVie
         <ul>
           {unchecked.map((r) => <li key={r.id}>{r.statement}</li>)}
           {run.excluded.map((x) => <li key={x.id}>The check “{name(x.id)}” was left out because {x.why === "hollow" ? "it passed even with no code" : "it contradicted the spec"}. {x.reason}</li>)}
-          {skipped > 0 && <li>{plural(skipped, "check")} did not run because an earlier one failed.</li>}
+          {skipped > 0 && <li>{plural(skipped, "check")} did not run or gave no result.</li>}
+          {spec.edgeCases.map((e) => <li key={e.input}>Not known to be checked: {e.input}. Expected: {e.expected}.</li>)}
           {!run.reviewed && <li>The finished code was not reviewed.</li>}
           <li>Looks, speed and other browsers were not tested.</li>
         </ul>

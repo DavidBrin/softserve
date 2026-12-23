@@ -1,26 +1,19 @@
-import type { Engine, FileMap, Gates, RunState, Runner } from "@/lib/types";
+import type { Outcome } from "@/lib/engine";
+import type { Engine, FileMap, Gates, RunState, Runner, Store } from "@/lib/types";
 
-export type RequirementStatus = "passed" | "failed" | "not checked";
-export interface VerdictView { passed: number; total: number; byRequirement: Record<string, RequirementStatus> }
+export type RequirementStatus = Outcome["requirements"][number]["status"];
 
 /** Everything the interface needs from the rest of softserve. page.tsx supplies the one place that builds it. */
 export interface UiDeps {
   engine: Engine;
-  /** Runner.preview */
+  /** createStore(): the same one the engine saves to. Read once on load, for an unfinished build or the last result. */
+  store: Pick<Store, "latest"> & { readonly persistent: boolean };
+  /** Runner.preview and Runner.run */
   preview(files: FileMap): string;
-  /** Runner.run */
   run: Runner["run"];
   readAttachment: Gates["readAttachment"];
   checkRequest: Gates["checkRequest"];
-  /** Store.latest: read once on load, to offer an unfinished build or show the last result again. */
-  latest(): Promise<RunState | null>;
-  /** Store.remove, for a saved run the engine never loaded. */
-  forget(id: string): Promise<void>;
-  /** The same rule the packaged report uses, so the page and REPORT.md never disagree. */
-  verdict(run: RunState): VerdictView;
-  /** Called only when run.output is set. */
-  zip(run: RunState): Uint8Array;
-  /** True once saving has failed. Read after every engine update. */
-  storageFailed(): boolean;
+  verdict(run: RunState): Outcome;
+  zipFolder(slug: string, files: FileMap): Uint8Array;
   dispose(): void;
 }

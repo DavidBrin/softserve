@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { Live, Question, RunState } from "@/lib/types";
-import type { RequirementStatus, VerdictView } from "./deps";
+import type { Outcome } from "@/lib/engine";
+import type { RequirementStatus } from "./deps";
 import { Mark } from "./marks";
 import { activity, plural } from "./words";
 
@@ -13,12 +14,14 @@ export function Request({ run }: { run: RunState }) {
   );
 }
 
+export const statusOf = (verdict: Outcome, id: string): RequirementStatus => verdict.requirements.find((r) => r.id === id)?.status ?? "not checked";
+
 export function Status({ status }: { status: RequirementStatus }) {
   const words = { passed: "Passed", failed: "Failed", "not checked": "Not checked" }[status];
   return <span className="status" data-status={status}><Mark kind={status} />{words}</span>;
 }
 
-export function SpecReply({ run, verdict }: { run: RunState; verdict: VerdictView | null }) {
+export function SpecReply({ run, verdict }: { run: RunState; verdict: Outcome | null }) {
   const spec = run.spec;
   if (!spec) return null;
   const assumptions = spec.requirements.filter((r) => r.assumption);
@@ -27,7 +30,7 @@ export function SpecReply({ run, verdict }: { run: RunState; verdict: VerdictVie
       <p className="spec-summary"><strong>{spec.title}</strong>, {spec.kind === "web" ? "a web page" : "a Python command-line program"}. {spec.summary}</p>
       <h3>It must do this</h3>
       <ul className="requirements">
-        {spec.requirements.map((r) => <li key={r.id}><span>{r.statement}</span>{verdict && <Status status={verdict.byRequirement[r.id] ?? "not checked"} />}</li>)}
+        {spec.requirements.map((r) => <li key={r.id}><span>{r.statement}</span>{verdict && <Status status={statusOf(verdict, r.id)} />}</li>)}
       </ul>
       {assumptions.length > 0 && <><h3>Assumed, because you did not say</h3><ul>{assumptions.map((r) => <li key={r.id}>{r.assumption}</li>)}</ul></>}
       {spec.nonGoals.length > 0 && <><h3>It will not do this</h3><ul>{spec.nonGoals.map((g) => <li key={g}>{g}</li>)}</ul></>}
@@ -113,7 +116,7 @@ function LivePane({ body, code }: { body: string; code: boolean }) {
           following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
           setBehind(!following.current);
         }}
-      >{body || "Waiting for the first words."}</pre>
+      >{body || "Nothing written in this step yet."}</pre>
       {behind && <button type="button" className="button live-latest" onClick={() => { following.current = true; setBehind(false); if (pane.current) { pane.current.scrollTop = pane.current.scrollHeight; pane.current.focus({ preventScroll: true }); } }}>Show the latest</button>}
     </div>
   );

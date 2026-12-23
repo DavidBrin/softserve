@@ -5,8 +5,8 @@ import { finalFiles, finalResults, joinArgs, splitArgs } from "./words";
 
 /** Pre-filled from the first command-line check that passed, with that check's sample files beside the program. */
 function example(run: RunState): { args: string; stdin: string; files: FileMap } {
-  const passed = new Set(finalResults(run).filter((r) => r.layer === "cli" && r.status === "pass").map((r) => r.name));
-  const check = run.tests?.cli.find((c) => passed.has(c.name) && c.runs.length);
+  const passed = new Set(finalResults(run).filter((r) => r.layer === "cli" && r.status === "pass").map((r) => r.id));
+  const check = run.tests?.cli.find((c) => passed.has(`cli:${c.name}`) && c.runs.length);
   return { args: joinArgs(check?.runs[0]?.args ?? []), stdin: check?.runs[0]?.stdin ?? "", files: check?.files ?? {} };
 }
 

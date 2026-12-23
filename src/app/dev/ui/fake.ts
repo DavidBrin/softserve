@@ -1,13 +1,14 @@
-import { strToU8, zipSync } from "fflate";
-import type { UiDeps, VerdictView } from "@/components/deps";
+import type { UiDeps } from "@/components/deps";
+import { verdict, zipFolder } from "@/lib/engine";
+import { checkRequest, readAttachment } from "@/lib/gates";
 import { STAGES, type Engine, type FileMap, type Live, type LogEntry, type Role, type RunState, type StageId, type StepErrorKind } from "@/lib/types";
 import { PYTHON, WEB, type Fixture } from "./fixtures";
 
-/** A scripted stand-in for the engine, runner, gates and packaging. Nothing here calls a model. */
+/** A scripted stand-in for the engine, store and runner, behaving as they do. Nothing here calls a model. */
 export const SCENARIOS = [
   "live", "empty", "questions", "spec", "plan", "tests", "build", "verify", "repair", "review", "package",
-  "web", "python", "partial", "calls", "short-build", "busy", "rate", "network", "server", "quota", "quota-early", "region", "blocked",
-  "input", "stopped", "stopped-early", "failed", "reopened", "reopened-done", "storage",
+  "web", "python", "partial", "calls", "short-build", "busy", "busy-stuck", "rate", "network", "server", "quota", "quota-early", "region", "blocked",
+  "input", "stopped", "stopped-early", "failed", "failed-late", "reopened", "reopened-done", "reopened-region", "storage",
 ] as const;
 export type Scenario = (typeof SCENARIOS)[number];
 
@@ -51,18 +52,6 @@ function page(files: FileMap): string {
   return (files["index.html"] ?? "").replace(/<link rel="stylesheet"[^>]*>/, () => `<style>${files["styles.css"]}</style>`).replace(/<script type="module".*<\/script>/, () => `<script type="module">${script}</script>`);
 }
 
-function verdict(run: RunState): VerdictView {
-  const results = run.best?.results ?? run.results;
-  const out = new Set(run.excluded.map((x) => x.id));
-  const byRequirement: VerdictView["byRequirement"] = {};
-  for (const r of run.spec?.requirements ?? []) {
-    const mine = results.filter((x) => x.requirement === r.id && !out.has(x.id) && x.status !== "skipped");
-    byRequirement[r.id] = !mine.length ? "not checked" : mine.every((x) => x.status === "pass") ? "passed" : "failed";
-  }
-  const all = Object.values(byRequirement);
-  return { passed: all.filter((x) => x === "passed").length, total: all.length, byRequirement };
-}
-
 function blank(f: Fixture, message = f.message, attachment: { name: string; text: string } | null = null): RunState {
   const now = Date.now();
   return {
@@ -92,7 +81,8 @@ function preset(name: Scenario): { state: RunState | null; saved?: RunState; liv
   const f = name === "python" ? PYTHON : WEB;
   const run = { ...blank(f), createdAt: Date.now() - 130_000 };
   const live = (stage: StageId, share: number): Live => { const t = liveText(stage, f); return { role: ROLE[stage], model: "Gemini 3.8 Flash", text: t.slice(0, Math.floor(t.length * share)) }; };
-  const paused = (pauseReason: StepErrorKind, stage: StageId = "review", error: string | null = null): { state: RunState } => ({ state: { ...upTo(run, stage, f), status: "paused", pauseReason, error } });
+  const paused = (pauseReason: StepErrorKind, stage: StageId = "review", error: string | null = null): { state: RunState } => ({ state: { ...upTo(run, stage, f), status: "paused", pauseReason, error, retryAt: pauseReason === "quota" ? null : Date.now() + 15_000 } });
+  const refused = (pauseReason: StepErrorKind, error: string): RunState => ({ ...run, status: "failed", pauseReason, error });
   const partial = (): RunState => {
     const r = finish(run, f);
     const results = r.results.map((x) => (x.requirement === "R5" ? { ...x, status: "fail" as const, cause: "assert" as const, detail: "Expected #problem to contain “number”. It was empty." } : x));
@@ -114,14 +104,17 @@ function preset(name: Scenario): { state: RunState | null; saved?: RunState; liv
     case "calls": return { state: { ...partial(), endedEarly: "calls", reviewed: false, findings: [] } };
     case "short-build": { const r = finish(run, f); const files = { "index.html": f.files["index.html"] ?? "", "styles.css": f.files["styles.css"] ?? "" }; const s: RunState = { ...r, files, results: [], best: { files, results: [], label: "partial build" }, endedEarly: "build", reviewed: false, findings: [] }; return { state: { ...s, output: folder(s) } }; }
     case "busy": case "rate": case "network": case "server": return paused(name);
+    case "busy-stuck": { const { state } = paused("busy"); return { state: state && { ...state, retryAt: null } }; }
     case "quota": return paused("quota");
     case "quota-early": return paused("quota", "plan");
-    case "region": return paused("region", "spec");
-    case "blocked": return paused("blocked", "spec");
-    case "input": return paused("input", "spec", "The request is 26,410 characters with the attachment. The limit is 24,000.");
+    case "region": return { state: refused("region", "Not available in this region.") };
+    case "blocked": return { state: refused("blocked", "The request was blocked.") };
+    case "input": return { state: refused("input", "Your request has 26,410 characters, attachment included. The limit is 24,000.") };
     case "stopped": return { state: { ...upTo(run, "review", f), status: "stopped" } };
     case "stopped-early": return { state: { ...upTo(run, "tests", f), status: "stopped" } };
     case "failed": return { state: { ...run, status: "failed", error: "The spec had fewer than 3 requirements after 3 tries. Say more about what the program should do." } };
+    case "failed-late": return { state: { ...upTo(run, "verify", f), status: "failed", error: "The tests changed after they were written, so no result can be trusted." } };
+    case "reopened-region": return { state: null, saved: refused("region", "Not available in this region.") };
     case "reopened": return { state: null, saved: { ...upTo(run, "build", f), status: "running" } };
     case "reopened-done": return { state: null, saved: finish(run, f) };
   }
@@ -134,16 +127,18 @@ export function createFake(name: Scenario = "live", speed = 1): UiDeps {
   let saved = first.saved ?? null;
   let fixture = name === "python" ? PYTHON : WEB;
   let turn = 0;
+  let retry: ReturnType<typeof setTimeout> | undefined;
   const watchers = new Set<(s: RunState | null, live: Live) => void>();
   const emit = (s: RunState | null, l: Live = QUIET) => { state = s; live = l; watchers.forEach((w) => w(state, live)); };
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms / speed));
 
   /** Plays the script from the current stage to the end, unless something else takes a turn. */
   async function play() {
+    clearTimeout(retry);
     const mine = ++turn;
     while (state && turn === mine) {
       const stage: StageId = state.stage;
-      emit({ ...state, status: "running", pauseReason: null, error: null });
+      emit({ ...state, status: "running", pauseReason: null, error: null, retryAt: null });
       const text = liveText(stage, fixture);
       const role = ROLE[stage];
       for (let i = 1; i <= 40; i++) {
@@ -160,49 +155,48 @@ export function createFake(name: Scenario = "live", speed = 1): UiDeps {
     }
   }
 
+  const halt = () => { turn++; clearTimeout(retry); };
+  if (state?.retryAt) retry = setTimeout(() => void play(), state.retryAt - Date.now());
+
+  // As in the real engine, start, answer and resume settle when the run comes to rest.
   const engine: Engine = {
-    async start(message, attachment) { fixture = /python/i.test(message) ? PYTHON : WEB; emit(blank(fixture, message, attachment)); void play(); },
+    async start(message, attachment) {
+      if (state?.status === "running") throw new Error("A build is already running.");
+      fixture = /python/i.test(message) ? PYTHON : WEB;
+      const checked = checkRequest(message, attachment?.text ?? null);
+      const run = blank(fixture, message, attachment);
+      if (!checked.ok) return emit({ ...run, status: "failed", pauseReason: "input", error: checked.message });
+      emit(run);
+      await play();
+    },
     async answer(answers) {
       if (!state?.spec) return;
       const decisions = state.spec.questions.map((q) => { const def = q.options[q.defaultIndex] ?? ""; const answer = answers[q.id] ?? def; return { question: q.question, answer, byUser: answer !== def }; });
       emit(upTo({ ...state, status: "running", spec: { ...state.spec, decisions } }, "plan", fixture));
-      void play();
+      await play();
     },
-    stop() { turn++; if (state) emit({ ...state, status: "stopped", pauseReason: null }); },
-    async resume(s) { if (s) state = s; void play(); },
-    async finishNow() { turn++; if (state) { const r = { ...state, status: "done" as const, stage: "package" as const, endedEarly: null }; emit({ ...r, output: folder(r) }); } },
-    async clear() { turn++; saved = null; emit(null); },
+    stop() { halt(); if (state) emit({ ...state, status: "stopped", pauseReason: null, retryAt: null }); },
+    async resume(s) {
+      if (s) state = s;
+      if (s && ["asking", "done", "failed"].includes(s.status)) return emit(s);
+      if (state && state.status !== "done" && state.status !== "asking") await play();
+    },
+    async finishNow() { if (state?.best) { halt(); const r = { ...state, status: "done" as const, stage: "package" as const, endedEarly: null }; emit({ ...r, output: folder(r) }); } },
+    async clear() { halt(); saved = null; emit(null); },
     state: () => state,
     subscribe(fn) { watchers.add(fn); fn(state, live); return () => watchers.delete(fn); },
   };
 
   return {
-    engine, verdict, preview: page,
+    engine, verdict, zipFolder, preview: page,
     async run(files, args) {
       await wait(500);
       if (!args.length) return { stdout: "", stderr: "usage: main.py [-h] [--month MONTH] file\nmain.py: error: the following arguments are required: file\n", exitCode: 2, timedOut: false };
       if (!files[args[0] ?? ""]) return { stdout: "", stderr: `No file called ${args[0]}\n`, exitCode: 1, timedOut: false };
       return { stdout: "rent            900.00\nfood             41.20\n", stderr: "line 5: bad amount 'abc', skipped\n", exitCode: 0, timedOut: false };
     },
-    readAttachment(files) {
-      const f = files[0];
-      if (files.length > 1) return { ok: false, problem: "too-many-files", message: "Attach one file at a time." };
-      if (!f || !/\.(txt|md|markdown|json|ya?ml|csv)$/i.test(f.name)) return { ok: false, problem: "wrong-type", message: `${f?.name} is not a plain-text type softserve reads. Attach a .txt, .md, .json, .yaml or .csv file.` };
-      if (!f.bytes.length) return { ok: false, problem: "empty-file", message: `${f.name} is empty. Attach a file with text in it.` };
-      try { if (f.bytes.includes(0)) throw 0; return { ok: true, name: f.name, text: new TextDecoder("utf-8", { fatal: true }).decode(f.bytes) }; }
-      catch { return { ok: false, problem: "not-text", message: `${f.name} is not plain text inside. Save it as UTF-8 text and attach it again.` }; }
-    },
-    checkRequest(message, attachment) {
-      const request = [message.trim(), attachment].filter(Boolean).join("\n\n");
-      if (!request) return { ok: false, problem: "empty", message: "Describe what the program should do first." };
-      if (request.length < 12) return { ok: false, problem: "too-short", message: "That is too short to build from. Say what it does and who uses it." };
-      if (request.length > 24_000) return { ok: false, problem: "too-long", message: `That is ${request.length.toLocaleString("en-US")} characters with the attachment. Cut it to 24,000 or fewer.` };
-      return { ok: true, request };
-    },
-    async latest() { return saved; },
-    async forget() { saved = null; },
-    zip: (r) => zipSync({ [r.spec?.slug ?? "softserve"]: Object.fromEntries(Object.entries(r.output ?? {}).map(([p, t]) => [p, strToU8(t)])) }),
-    storageFailed: () => name === "storage",
-    dispose() { turn++; watchers.clear(); },
+    readAttachment, checkRequest,
+    store: { persistent: name !== "storage", latest: async () => saved },
+    dispose() { halt(); watchers.clear(); },
   };
 }

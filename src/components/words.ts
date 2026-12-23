@@ -6,16 +6,9 @@ export const plural = (n: number, one: string, many = one + "s") => `${n} ${n ==
 export const finalFiles = (run: RunState): FileMap => run.best?.files ?? run.files;
 export const finalResults = (run: RunState): CheckResult[] => run.best?.results ?? run.results;
 export const hasSnapshot = (run: RunState) => Object.keys(run.best?.files ?? {}).length > 0;
+/** What the download holds, or the code so far when nothing was packaged. */
+export const folderFiles = (run: RunState): FileMap => run.output ?? finalFiles(run);
 export const zipName = (run: RunState) => `${run.spec?.slug || "softserve"}.zip`;
-
-/** The packaged folder with its top folder name removed, whichever way the packager keyed it. */
-export function folderFiles(run: RunState): FileMap {
-  const files = run.output ?? finalFiles(run);
-  const top = `${run.spec?.slug}/`;
-  const paths = Object.keys(files);
-  if (!paths.length || !paths.every((p) => p.startsWith(top))) return files;
-  return Object.fromEntries(Object.entries(files).map(([p, text]) => [p.slice(top.length), text]));
-}
 
 export function clock(ms: number) {
   const s = Math.max(0, Math.floor(ms / 1000));
