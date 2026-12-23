@@ -288,8 +288,12 @@ addEventListener("message", (e) => {
 try {
   const { loadPyodide } = await import("PYODIDE_URLpyodide.mjs");
   const py = await loadPyodide({ indexURL: "PYODIDE_URL" });
-  py.runPython(PYTHON_CODE);
-  handle = py.globals.get("__ss_handle");
+  // Not in __main__, where a program could look; and once loaded, only this script may report.
+  const space = py.globals.get("dict")(); space.set("__name__", "_softserve");
+  py.runPython(PYTHON_CODE, { globals: space });
+  handle = space.get("__ss_handle");
+  delete globalThis.__ss_emit;
+  for (let o = self; o; o = Object.getPrototypeOf(o)) delete o.postMessage;
   post({ t: "ready" });
 } catch (e) { post({ t: "unavailable", detail: String(e).slice(0, 500) }) }
 `.replaceAll("PYODIDE_URL", PYODIDE).replace("PYTHON_CODE", () => JSON.stringify(PYTHON));

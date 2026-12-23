@@ -49,13 +49,19 @@ GUARD_CODE
 const host = window.parent, W = window, D = document;
 const later = setTimeout.bind(W), frame = requestAnimationFrame.bind(W), cancel = cancelAnimationFrame.bind(W);
 const say = host.postMessage.bind(host);
-const post = (m) => { if (cfg.nonce) say(Object.assign({ ss: cfg.nonce }, m), "*") };
+const post = (m) => { if (cfg.nonce) say({ ...m, ss: cfg.nonce }, "*") }; // no library calls here: the app could replace them and read the nonce
 
-/* state that outlives a reload: ours comes in cfg, the app's own location.reload() goes through window.name */
+/* State that outlives a reload. In a check the parent gets every change (a message sent while unloading is
+   lost in Chromium) and starts a new frame with it. Only the preview, which
+   reports nothing and has no nonce, keeps it in window.name. */
 let state = { local: {}, session: {}, step: 0, hash: "", errors: [], ...cfg.state };
 const key = "ss:" + cfg.key + ":";
 try { if (W.name.startsWith(key)) state = JSON.parse(W.name.slice(key.length)) } catch {}
-const save = () => { try { W.name = key + JSON.stringify(state) } catch {} };
+if (cfg.nonce) W.name = "";
+const text = JSON.stringify;
+let due = false; const soon = queueMicrotask.bind(W);
+const save = () => { if (!cfg.nonce) { W.name = key + text(state); return } if (due) return; due = true; soon(() => { due = false; state.hash = location.hash; post({ t: "state", state }) }) };
+if (cfg.nonce) addEventListener("hashchange", save);
 
 /* stand-ins */
 const storage = (which) => {
@@ -333,7 +339,7 @@ const check = async () => {
     if (s.do === "reload") {
       dispatchEvent(new Event("beforeunload")); dispatchEvent(new Event("pagehide"));
       state.step = i + 1; state.hash = location.hash;
-      return post({ t: "reload", state: JSON.parse(JSON.stringify(state)) });
+      return post({ t: "reload", state });
     }
     if (s.do === "click" || s.do === "press") { state.step = i + 1; save() } // if the app reloads itself here, carry on after this step
     let problem;

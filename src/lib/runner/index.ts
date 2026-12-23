@@ -23,6 +23,9 @@ type Layer = CheckResult["layer"];
 const make = (layer: Layer, name: string, requirement: string | null, status: CheckResult["status"], cause: Cause | null = null, detail = "", file: string | null = null): CheckResult =>
   ({ id: `${layer}:${name}`, layer, name, requirement, status, cause: status === "fail" ? cause ?? "throw" : null, detail: detail.trim().slice(0, 6000), file });
 
+/** Unit results say which test file they came from. */
+const from = (testFile: string, results: CheckResult[]) => results.map((r) => ({ ...r, testFile }));
+
 /** Ids must be unique; a repeated title gets a number. */
 function unique(results: CheckResult[]): CheckResult[] {
   const seen = new Set<string>();
@@ -46,7 +49,7 @@ export function createRunner(options: RunnerOptions = {}): Runner {
   type UiOutcome = { ok: boolean; cause: Cause | null; detail: string; file: string | null };
   function runPage(page: Page, mode: "boot" | "check", steps: UiCheck["steps"]): Promise<UiOutcome> {
     return new Promise((resolve) => {
-      let frame: Frame | null = null, at = "", errors: { text: string }[] = [];
+      let frame: Frame | null = null, left: unknown = null, at = "", errors: { text: string }[] = [];
       const finish = (r: UiOutcome) => { clearTimeout(timer); open.delete(stop); frame?.close(); frame = null; resolve(r); };
       const stop = () => finish({ ok: false, cause: "timeout", detail: "The run was stopped", file: null });
       const timer = setTimeout(() => finish({
@@ -56,8 +59,11 @@ export function createRunner(options: RunnerOptions = {}): Runner {
       open.add(stop);
       const start = (state: unknown) => {
         const id = nonce();
-        frame = openFrame(pageHtml(page, { mode, steps, state, nonce: id, key: id }), id, (m: Message) => {
-          if (m.t === "step") at = m.words;
+        let started = false;
+        frame = openFrame(pageHtml(page, { mode, steps, state, nonce: id, key: "" }), id, (m: Message) => {
+          if (m.t === "state") left = m.state;
+          else if (m.t === "hello") { if (started) { frame?.close(); start(left); } started = true; } // the app reloaded itself
+          else if (m.t === "step") at = m.words;
           else if (m.t === "error") errors = m.errors;
           else if (m.t === "reload") { frame?.close(); start(m.state); }
           else if (m.t === "done") finish({ ok: m.ok, cause: m.cause ?? null, detail: m.detail ?? "", file: m.file ?? null });
@@ -163,7 +169,7 @@ export function createRunner(options: RunnerOptions = {}): Runner {
         });
       }
     });
-    return unique(paths.flatMap((p) => sets.get(p) ?? []));
+    return unique(paths.flatMap((p) => from(p, sets.get(p) ?? [])));
   }
 
   /* ---------- python: one warm interpreter, jobs in turn ---------- */
@@ -228,7 +234,7 @@ export function createRunner(options: RunnerOptions = {}): Runner {
     for (const path of Object.keys(tests).filter((p) => /(^|\/)test[^/]*\.py$/.test(p)).sort()) {
       const c = collector(path, (t) => /^test_(R\d+)(?=_|$)/.exec(t.title)?.[1] ?? null);
       const end = await python({ kind: "unit", files, tests, path }, c.take);
-      results.push(...(end.ended === "unavailable"
+      results.push(...from(path, end.ended === "unavailable"
         ? [make("unit", path, null, "skipped", null, end.detail)]
         : c.finish(end.ended === "ok" ? null : { cause: end.ended === "timeout" ? "timeout" : "throw", detail: end.detail })));
     }
@@ -241,6 +247,7 @@ export function createRunner(options: RunnerOptions = {}): Runner {
 
   /** null when the run did what the check asks. */
   function judge(want: CliRun, got: ProgramRun): { cause: Cause; problem: string } | null {
+    // Python's own exit code for a crash is 1, the same as a reported error, so a crash fails whatever was expected.
     const crash = got.cause === "throw" || got.cause === "load" ? got.cause : null;
     if (got.cause === "timeout") return { cause: "timeout", problem: "It did not finish. See the end of stderr." };
     const wrong = [
@@ -249,7 +256,7 @@ export function createRunner(options: RunnerOptions = {}): Runner {
       ...want.stderrContains.filter((t) => !got.stderr.includes(t)).map((t) => `stderr does not contain ${JSON.stringify(t)}`),
     ];
     if (want.exitCode !== null && want.exitCode !== got.code) wrong.push(`the exit code is ${got.code}, expected ${want.exitCode}`);
-    if (crash && want.exitCode === null && !want.stderrContains.length) wrong.push("it ended with an uncaught exception");
+    if (crash) wrong.unshift("it ended with an uncaught exception");
     return wrong.length ? { cause: crash ?? "assert", problem: wrong.join("; ") } : null;
   }
 
@@ -284,7 +291,7 @@ export function createRunner(options: RunnerOptions = {}): Runner {
       return Object.keys(files).filter((p) => p.endsWith(".py")).map((p) => make("static", p, null, end.ended === "unavailable" ? "skipped" : "fail", "load", end.detail, p));
     },
     unit: (kind: Kind, files, tests) => (kind === "web" ? webUnit(files, tests) : pythonUnit(files, tests))
-      .catch((e) => Object.keys(tests).map((p) => make("unit", p, null, "fail", "load", errorText(e)))),
+      .catch((e) => Object.keys(tests).flatMap((p) => from(p, [make("unit", p, null, "fail", "load", errorText(e))]))),
     ui,
     cli,
     preview(files) {

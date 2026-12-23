@@ -15,6 +15,8 @@ export const BUILTIN_URLS: Record<string, string> = { "node:test": TEST, "node:a
 /** `TEST_URL` is replaced by the test module. Each result is posted as soon as it is known. */
 const WORKER = String.raw`
 const post = postMessage.bind(self), later = setTimeout.bind(self), stopTimer = clearTimeout.bind(self);
+/* Only this script may report. Generated modules are imported later and find no way to post. */
+for (let o = self; o; o = Object.getPrototypeOf(o)) delete o.postMessage;
 GUARD_CODE
 if (!crypto.randomUUID) crypto.randomUUID = () => "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16));
 
@@ -119,7 +121,8 @@ const describe = (...a) => {
   return Promise.resolve();
 };
 const kit = { test, it: test, describe, beforeEach: (f) => { suite.before.push(f) }, afterEach: (f) => { suite.after.push(f) } };
-kit.default = Object.assign((...a) => test(...a), kit);
+kit.default = Object.freeze(Object.assign((...a) => test(...a), kit));
+Object.freeze(kit); Object.freeze(assert);
 Object.defineProperty(globalThis, "__ss_test", { value: kit }); Object.defineProperty(globalThis, "__ss_assert", { value: assert });
 
 /* running */
@@ -164,7 +167,7 @@ export const workerUrl = (testUrl: string) => dataUrl("worker.js", WORKER.replac
 /** The page around the workers: starts one per file and passes their messages on. */
 export const WORKER_HOST = String.raw`(() => {
 const cfg = CFG; document.currentScript.remove();
-const host = window.parent, post = (m) => host.postMessage({ ss: cfg.nonce, ...m }, "*"), live = new Map();
+const host = window.parent, post = (m) => host.postMessage({ ...m, ss: cfg.nonce }, "*"), live = new Map();
 addEventListener("message", (e) => {
   if (e.source !== host || !e.data || e.data.ss !== cfg.nonce) return;
   const m = e.data;
@@ -173,7 +176,7 @@ addEventListener("message", (e) => {
   else if (m.t === "spawn") {
     try {
       const w = new Worker(m.url, { type: "module" }); live.set(m.id, w);
-      w.onmessage = (e) => post({ id: m.id, ...e.data });
+      w.onmessage = (e) => post({ ...e.data, id: m.id });
       w.onerror = (e) => { e.preventDefault(); post({ id: m.id, t: "crash", detail: String(e.message || "the worker could not start") }) };
     } catch (e) { post({ id: m.id, t: "crash", detail: String(e) }) }
   }
