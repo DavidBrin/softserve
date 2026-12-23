@@ -47,7 +47,7 @@ export interface Plan {
   ui: UiElement[]; // [] for python
 }
 
-/** target = a planned DOM id. css/nth narrow to a descendant, e.g. the second delete button in #list. */
+/** target = a planned DOM id. css/nth narrow to a descendant; nth counts from 0. */
 export interface Target { target: string; css?: string; nth?: number }
 export type UiStep =
   | ({ do: "click" } & Target)
