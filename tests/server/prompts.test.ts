@@ -15,6 +15,8 @@ const payloads: StepPayloads = {
   repair: { spec, plan, files: { "src/guests.js": "CURRENT" }, tests, failures: [failure], findings: [], previousAttempt: "", problems: [] },
   judge: { spec, plan, test: "THE TEST", claim: "THE CLAIM", problems: [] },
   review: { spec, plan, files: { "src/guests.js": "CURRENT" }, results: [failure], problems: [] },
+  change: { request: "sort by name", spec, plan, files: { "src/guests.js": "CURRENT" }, problems: [] },
+  edit: { request: "sort by name", summary: "Sorts.", spec, plan, files: { "src/guests.js": "CURRENT" }, write: ["src/guests.js", "src/sort.js"], restyle: false, problems: [] },
 };
 
 describe("prompts", () => {
@@ -57,12 +59,31 @@ describe("prompts", () => {
     expect(promptFor("tests", { ...payloads.tests, spec: pySpec }).user).toContain("test_R1_");
   });
 
+  it("asks for checks of the changed requirements only", () => {
+    const { user } = promptFor("tests", { ...payloads.tests, only: ["R2"] });
+    expect(user).toContain("Only R2 is new or changed");
+    expect(user).toContain('begins with "R2 ", including');
+  });
+
+  it("gives the editor the code, the change, and which files are new", () => {
+    const { user } = promptFor("edit", payloads.edit);
+    expect(user).toContain("CURRENT");
+    expect(user).toContain("Sorts.\n\nIn the owner's words:\nsort by name");
+    expect(user).toContain("New files to write: src/sort.js");
+    expect(user).not.toContain("Start styles.css with exactly");
+    expect(promptFor("edit", { ...payloads.edit, plan: { ...plan, visualDirection: "ledger. Rows." }, restyle: true }).user).toContain("Start styles.css with exactly");
+    expect(promptFor("review", { ...payloads.review, spec: { ...spec, changes: [{ request: "x", summary: "Names sort A to Z." }] } }).user).toContain("Names sort A to Z.");
+  });
+
   it("teaches formats that the real parsers read", () => {
     const example = (role: keyof StepPayloads, from: string) => { const s = promptFor(role, payloads[role] as never).system; return s.slice(s.indexOf(from)); };
     const repair = gates.parseRepair(example("repair", "ROOT CAUSE:"));
     expect(repair.problems).toEqual([]);
     expect(repair.edits).toHaveLength(1);
     expect(repair.disputes[0]!.checkId).toBe("unit:R2 rounds down");
+    const edit = gates.parseRepair(example("edit", "=== EDIT: src/total.js"));
+    expect(edit.problems).toEqual([]);
+    expect(Object.keys(edit.files)).toEqual(["src/history.js"]);
     expect(gates.parseFiles(example("build", "=== FILE:"), []).problems).toEqual([]);
     const guests = { ...plan, ui: ["guest-name", "add-guest", "guest-list"].map((id) => ({ id, role: "", purpose: "" })) };
     const one = { ...spec, requirements: spec.requirements.slice(0, 1) };

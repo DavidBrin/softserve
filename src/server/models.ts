@@ -20,6 +20,8 @@ const ROLES: Record<Role, RoleConfig> = {
   build: { ladder: STRONG, thinking: "low", maxOutputTokens: 65_536 },
   repair: { ladder: STRONG, thinking: "medium", maxOutputTokens: 65_536 },
   judge: { ladder: FAST, thinking: "medium", maxOutputTokens: 8_192, schema: SCHEMAS.judge },
+  change: { ladder: STRONG, thinking: "medium", maxOutputTokens: 24_576, schema: SCHEMAS.change },
+  edit: { ladder: STRONG, thinking: "medium", maxOutputTokens: 65_536 },
   review: { ladder: FAST, thinking: "medium", maxOutputTokens: 16_384, schema: SCHEMAS.review },
 };
 

@@ -1,12 +1,12 @@
 import type { Gates, Kind, Question, Requirement, Spec } from "../types";
 import { fail, isObj, list, readJson, str } from "./shared";
 
-const PLACEHOLDER = /\bTBD\b|\bFIXME\b|\bTODO:/;
+export const PLACEHOLDER = /\bTBD\b|\bFIXME\b|\bTODO:/;
 const VAGUE = /\b(fast|quickly|easy|easily|intuitive|user[- ]friendly|nice|robust|appropriate(ly)?|etc)\b/i;
 
-const normalise = (s: string) =>
+export const normalise = (s: string) =>
   s.toLowerCase().replace(/[‘’‚‛′“”„‟″«»"`]/g, "'").replace(/[‐-―−]/g, "-").replace(/…/g, "...").replace(/\s+/g, " ").trim();
-const normaliseQuote = (s: string) => normalise(s).replace(/^['\s]+|['\s.,;:!?-]+$/g, "");
+export const normaliseQuote = (s: string) => normalise(s).replace(/^['\s]+|['\s.,;:!?-]+$/g, "");
 
 export const slugify = (s: string) =>
   s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "");

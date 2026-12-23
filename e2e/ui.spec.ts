@@ -404,7 +404,7 @@ test.describe("result", () => {
 test.describe("fit", () => {
   test("nothing scrolls sideways at 320 px, and targets are at least 24 px", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
-    for (const state of ["empty", "questions", "build", "busy", "stopped", "failed-late", "partial", "python", "storage"]) {
+    for (const state of ["empty", "questions", "build", "busy", "stopped", "failed-late", "partial", "python", "storage", "changed", "change-failed"]) {
       await open(page, state, 0.1);
       await expect(page.locator("main > *").first()).toBeVisible();
       const tabs = await page.getByRole("tab").all();
@@ -425,5 +425,61 @@ test.describe("fit", () => {
     expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBeGreaterThan(0);
+  });
+});
+
+test.describe("changing a finished version", () => {
+  const change = (page: Page) => page.getByLabel("What should change?");
+  test("the box is empty after a build, takes a short change with a file, and shows what was asked", async ({ page }) => {
+    await open(page, "live", 25);
+    await box(page).fill("A page that splits a bill between friends");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Build it" }).click();
+    await expect(change(page)).toHaveValue("");
+    await attach(page, "names.txt", "Ada, Bo");
+    await change(page).fill("add undo");
+    await change(page).press("Enter");
+    await expect(page.getByLabel("Change 1")).toContainText("add undo");
+    await expect(page.getByLabel("Change 1")).toContainText("names.txt");
+    await expect(page.getByLabel("Your request")).toContainText("splits a bill");
+    await expect(page.locator("#verdict")).toBeFocused();
+    await expect(page.getByRole("heading", { name: "What changed" })).toBeVisible();
+  });
+  test("an empty change says what to do", async ({ page }) => {
+    await open(page, "web");
+    await page.getByRole("button", { name: "Change it" }).click();
+    await expect(page.locator("#change-error")).toHaveText("Say what should change, or attach a file that does.");
+    await expect(change(page)).toBeFocused();
+  });
+  test("a file can be dropped on a finished version", async ({ page }) => {
+    await open(page, "web");
+    await expect(change(page)).toBeEditable();
+    expect(await drag(page, "drop")).toBe(true);
+    await expect(page.locator(".chip")).toContainText("notes.md");
+  });
+  test("a change in progress has six steps", async ({ page }) => {
+    await open(page, "changing");
+    await expect(page.locator(".step")).toContainText("Step 3 of 6");
+    await expect(page.locator(".doing")).toContainText("Editing src/main.js");
+    await expect(page.locator(".stages li")).toHaveCount(6);
+    await expect(page.getByRole("heading", { name: "What I will change" })).toBeVisible();
+  });
+  for (const [state, title] of [["change-failed", "This change could not be made"], ["change-stopped", "You stopped this change"], ["change-reopened", "You have an unfinished change"]] as const) {
+    test(`${state} leads back to the last version`, async ({ page }) => {
+      await open(page, state);
+      await expect(page.getByRole("heading", { name: title })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Start over" })).toHaveCount(0);
+      await page.getByRole("button", { name: "Back to the last version" }).click();
+      await expect(page.locator("#verdict")).toBeVisible();
+      await expect(change(page)).not.toHaveValue("");
+    });
+  }
+  test("a change that broke something says so and can be undone", async ({ page }) => {
+    await open(page, "change-broke");
+    await expect(page.locator(".verdict")).toContainText("that passed before this change now fail");
+    page.once("dialog", (d) => d.accept());
+    await page.getByRole("button", { name: "Undo this change" }).click();
+    await expect(page.getByRole("button", { name: "Undo this change" })).toHaveCount(0);
+    await expect(change(page)).toHaveValue("Add a Clear button");
   });
 });

@@ -76,15 +76,16 @@ class WordTests(unittest.TestCase):
 === END FILE ===`,
 };
 
-export function testsPrompt({ spec, plan, problems }: StepPayloads["tests"]): Prompt {
+export function testsPrompt({ spec, plan, only, problems }: StepPayloads["tests"]): Prompt {
   const web = spec.kind === "web";
-  const ids = spec.requirements.map((r) => r.id);
+  const ids = only ?? spec.requirements.map((r) => r.id);
   // Repeated last because edge cases, which have no id of their own, otherwise get titles without one.
   const naming = web
     ? `Every test() title begins with ${ids.map((id) => `"${id} "`).join(" or ")}, including those for edge cases.`
     : `Every test method name begins with ${ids.map((id) => `test_${id}_`).join(" or ")}, including those for edge cases.`;
   return {
     system: join(INTRO.replace("{surface}", web ? "UI checks" : "command-line checks"), web ? WEB : PYTHON, FORMAT[spec.kind]),
-    user: join(renderSpec(spec), renderPlan(plan), problemsBlock(problems), `Write the checks. ${naming} The first line of your answer is === CHECKS ===`),
+    user: join(renderSpec(spec), renderPlan(plan), only && `The program exists and is being changed. Only ${only.join(", ")} ${only.length === 1 ? "is" : "are"} new or changed, and the other requirements already have checks. Write one to four checks for each of ${only.join(", ")} and none for the others.`,
+      problemsBlock(problems), `Write the checks. ${naming} The first line of your answer is === CHECKS ===`),
   };
 }

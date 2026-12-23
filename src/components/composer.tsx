@@ -15,7 +15,7 @@ const EXAMPLES = [
   { name: "Summarise a CSV in Python", text: "A Python command that reads a CSV file of expenses with date, category and amount columns, and prints the total for each category from largest to smallest. Add an option to show only one month. If a row has a bad amount, skip it and say which line it was." },
 ];
 
-export function Composer({ deps, draft, setDraft, error, setError, announce, onSend }: {
+export function Composer({ deps, draft, setDraft, error, setError, announce, onSend, change }: {
   deps: UiDeps | null;
   draft: Draft;
   setDraft: (d: Draft) => void;
@@ -23,7 +23,10 @@ export function Composer({ deps, draft, setDraft, error, setError, announce, onS
   setError: (e: string | null) => void;
   announce: (text: string) => void;
   onSend: () => void;
+  /** Asks for a change to the finished version instead of a new program. */
+  change?: "web" | "python";
 }) {
+  const id = change ? "change" : "request";
   const box = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -91,14 +94,14 @@ export function Composer({ deps, draft, setDraft, error, setError, announce, onS
   const count = draft.text.length + (draft.attachment?.text.length ?? 0);
 
   return (
-    <div className="start">
+    <div className="start" data-change={change}>
       <form className="composer" data-dragging={dragging} onSubmit={(e) => { e.preventDefault(); onSend(); }}>
-        <label htmlFor="request">What should it do?</label>
+        <label htmlFor={id}>{change ? "What should change?" : "What should it do?"}</label>
         <div className="composer-box" data-error={error ? "yes" : "no"}>
           <textarea
-            id="request" ref={box} rows={4} value={draft.text}
-            placeholder="A page that times my tea. I pick green, black or herbal, it counts down, and it tells me when to take the bag out."
-            aria-describedby={error ? "request-error file-rules" : "file-rules"} aria-invalid={error ? true : undefined}
+            id={id} ref={box} rows={change ? 2 : 4} value={draft.text}
+            placeholder={change === "python" ? "Add an option that sorts the output, largest first." : change ? "Add a button that clears everything, and make the numbers bigger." : "A page that times my tea. I pick green, black or herbal, it counts down, and it tells me when to take the bag out."}
+            aria-describedby={error ? `${id}-error file-rules` : "file-rules"} aria-invalid={error ? true : undefined}
             onChange={(e) => { setDraft({ ...draft, text: e.target.value }); if (error) setError(null); }}
             onKeyDown={(e) => {
               if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -124,14 +127,14 @@ export function Composer({ deps, draft, setDraft, error, setError, announce, onS
             <input ref={picker} type="file" accept={ACCEPT} hidden data-testid="file" onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; void attach(files); }} />
             <button type="button" className="button" aria-describedby="file-rules" onClick={() => picker.current?.click()}>Attach</button>
             <span id="file-rules" className="file-rules">One .txt, .md, .json, .yaml or .csv file, up to 200 KB</span>
-            <button type="submit" className="button primary">Send</button>
+            <button type="submit" className={change ? "button" : "button primary"}>{change ? "Change it" : "Send"}</button>
           </div>
           {dragging && <div className="drop-note">Drop the file to attach it</div>}
         </div>
-        {error && <p id="request-error" className="error"><Mark kind="alert" />{error}</p>}
+        {error && <p id={`${id}-error`} className="error"><Mark kind="alert" />{error}</p>}
         {count > 20_000 && <p className="count" data-over={count > MAX_CHARS}>{count.toLocaleString("en-US")} of 24,000 characters used</p>}
       </form>
-      <div className="examples">
+      {!change && <div className="examples">
         <p id="examples-label">Or start from an example and change it:</p>
         <ul aria-labelledby="examples-label">
           {EXAMPLES.map((x) => (
@@ -144,8 +147,8 @@ export function Composer({ deps, draft, setDraft, error, setError, announce, onS
             }}>{x.name}</button></li>
           ))}
         </ul>
-      </div>
-      <p className="privacy">Google may read and train on what you send. Leave out anything private.</p>
+      </div>}
+      {!change && <p className="privacy">Google may read and train on what you send. Leave out anything private.</p>}
     </div>
   );
 }

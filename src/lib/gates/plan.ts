@@ -27,7 +27,7 @@ function importTarget(from: string, spec: string, paths: Set<string>, py: boolea
   return null;
 }
 
-export const checkPlan: Gates["checkPlan"] = (raw, spec) => {
+export const checkPlan: Gates["checkPlan"] = (raw, spec, maxFiles = 8) => {
   const json = readJson(raw);
   if ("error" in json) return fail([json.error]);
   const o = json.value;
@@ -110,7 +110,7 @@ export const checkPlan: Gates["checkPlan"] = (raw, spec) => {
   }
 
   const sources = files.length;
-  if (sources < 2 || sources > 8) problems.push(`The plan has ${sources} files; use 2 to 8.`);
+  if (sources < 2 || sources > maxFiles) problems.push(`The plan has ${sources} files; use 2 to ${maxFiles}.`);
   const cycle = findCycle(new Map(files.map((f) => [f.path, f.imports.map((i) => i.from)])));
   if (cycle) problems.push(`There is an import cycle: ${cycle.join(" -> ")}. Break it.`);
   for (const id of reqIds)

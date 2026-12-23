@@ -9,6 +9,7 @@ export const SCENARIOS = [
   "live", "empty", "questions", "spec", "plan", "tests", "build", "verify", "repair", "review", "package",
   "web", "python", "partial", "calls", "short-build", "busy", "busy-stuck", "rate", "network", "server", "quota", "quota-early", "region", "blocked", "blocked-late", "elsewhere", "remarks",
   "input", "stopped", "stopped-early", "failed", "failed-late", "reopened", "reopened-done", "reopened-region", "storage",
+  "changing", "changed", "change-broke", "change-failed", "change-stopped", "change-reopened",
 ] as const;
 export type Scenario = (typeof SCENARIOS)[number];
 
@@ -61,10 +62,22 @@ function blank(f: Fixture, message = f.message, attachment: { name: string; text
   };
 }
 
+/** A change to a finished run. The fixture has one version, so only the wording differs. */
+function editing(old: RunState, message: string, attachment: { name: string; text: string } | null): RunState {
+  const now = Date.now();
+  return {
+    ...old, id: `${old.id}-e`, createdAt: now, updatedAt: now, message, request: attachment ? `${message}\n\n${attachment.text}` : message, attachment: attachment && { name: attachment.name, chars: attachment.text.length },
+    stage: "spec", status: "running", results: [], best: null, repairRounds: 0, findings: [], reviewed: false, calls: [], log: [], output: null,
+    edit: { number: (old.edit?.number ?? 1) + 1, summary: "", requirements: [], files: [], removed: [] },
+    turns: [...(old.turns ?? []), { message: old.message, attachment: old.attachment }], previous: { ...old, previous: null },
+  };
+}
+
 /** Fills in what every stage before `stage` would have left behind. */
 function upTo(run: RunState, stage: StageId, f: Fixture): RunState {
   const n = at(stage);
   const next: RunState = { ...run, stage, updatedAt: Date.now() };
+  if (n > 0 && next.edit) next.edit = { ...next.edit, summary: "A Clear button empties every field.", requirements: ["R1"], files: ["index.html", "src/main.js"] };
   if (n > 0) next.spec ??= { ...f.spec, decisions: f.spec.questions.map((q) => ({ question: q.question, answer: q.options[q.defaultIndex] ?? "", byUser: false })) };
   if (n > 1) next.plan = f.plan;
   if (n > 2) next.tests = f.tests;
@@ -101,6 +114,12 @@ function preset(name: Scenario): { state: RunState | null; saved?: RunState; liv
     case "package": return { state: upTo(run, "package", f) };
     case "web": case "python": return { state: finish(run, f) };
     case "partial": return { state: partial() };
+    case "changing": return { state: upTo(editing(finish(run, f), "Add a Clear button", null), "build", f), live: { role: "edit", model: "Gemini 3.8 Flash", text: "=== EDIT: src/main.js ===\n<<<<<<< SEARCH\nold\n=======\nnew" } };
+    case "changed": return { state: finish(editing(finish(run, f), "Add a Clear button", null), f) };
+    case "change-broke": { const r = finish(editing(finish(run, f), "Add a Clear button", null), f); const results = r.results.map((x) => (x.requirement === "R5" ? { ...x, status: "fail" as const, cause: "assert" as const, detail: "It was empty." } : x)); return { state: { ...r, results, best: { files: f.files, results, label: "first version" } } }; }
+    case "change-failed": return { state: { ...editing(finish(run, f), "Send the bill to my friends by email", null), status: "failed", error: "This page cannot send email." } };
+    case "change-stopped": return { state: { ...upTo(editing(finish(run, f), "Add a Clear button", null), "build", f), status: "stopped" } };
+    case "change-reopened": return { state: null, saved: upTo(editing(finish(run, f), "Add a Clear button", null), "build", f) };
     case "calls": return { state: { ...partial(), endedEarly: "calls", reviewed: false, findings: [] } };
     case "short-build": { const r = finish(run, f); const files = { "index.html": f.files["index.html"] ?? "", "styles.css": f.files["styles.css"] ?? "" }; const s: RunState = { ...r, files, results: [], best: { files, results: [], label: "partial build" }, endedEarly: "build", reviewed: false, findings: [] }; return { state: { ...s, output: folder(s) } }; }
     case "busy": case "rate": case "network": case "server": return paused(name);
@@ -143,7 +162,7 @@ export function createFake(name: Scenario = "live", speed = 1): UiDeps {
       const stage: StageId = state.stage;
       emit({ ...state, status: "running", pauseReason: null, error: null, retryAt: null });
       const text = liveText(stage, fixture);
-      const role = ROLE[stage];
+      const role = state.edit && stage === "spec" ? "change" : state.edit && stage === "build" ? "edit" : ROLE[stage];
       for (let i = 1; i <= 40; i++) {
         await wait(110);
         if (turn !== mine || !state) return;
@@ -152,7 +171,7 @@ export function createFake(name: Scenario = "live", speed = 1): UiDeps {
         if (line && i % 10 === 0) emit({ ...state, updatedAt: Date.now(), log: [...state.log, { at: Date.now(), stage, kind: line[0], text: line[1] }] }, live);
       }
       if (stage === "spec" && fixture.spec.questions.length && !state.spec) return emit({ ...state, status: "asking", spec: fixture.spec });
-      const next = STAGES[at(stage) + 1];
+      const next = STAGES[at(stage) + (state.edit && stage === "spec" ? 2 : 1)];
       if (!next) return emit(finish(state, fixture));
       emit(upTo(state, next.id, fixture));
     }
@@ -172,6 +191,13 @@ export function createFake(name: Scenario = "live", speed = 1): UiDeps {
       emit(run);
       await play();
     },
+    async edit(message, attachment) {
+      if (!state) return;
+      const run = editing(state, message, attachment);
+      emit(run);
+      await play();
+    },
+    async undo(from) { const back = (from ?? state)?.previous; if (back) { halt(); saved = null; emit(back); } },
     async answer(answers) {
       if (!state?.spec) return;
       const decisions = state.spec.questions.map((q) => { const def = q.options[q.defaultIndex] ?? ""; const answer = answers[q.id] ?? def; return { question: q.question, answer, byUser: answer !== def }; });

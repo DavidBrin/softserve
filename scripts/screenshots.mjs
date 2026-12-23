@@ -24,7 +24,7 @@ async function shoot(prefix, viewport) {
   });
   const shot = (name) => page.screenshot({ path: `${out}/${prefix}${name}.png`, animations: "disabled" });
   await page.goto(base); await shot("home");
-  await page.getByRole("textbox").fill(tea.request);
+  await page.getByLabel("What should it do?").fill(tea.request);
   await page.getByRole("button", { name: "Send" }).click();
   await page.getByText("Step 4 of 7").first().waitFor(); await page.waitForTimeout(1500); await shot("building");
   release();

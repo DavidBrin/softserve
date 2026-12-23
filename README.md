@@ -12,6 +12,7 @@ Describe some software in plain words, watch it get built, try it, and download 
 2. It may ask up to three questions, each with a default answer.
 3. Seven stages run: spec, plan, tests, build, verify, review, package.
 4. You get a zip with the source, its tests, a README, the spec and a report. Web programs also get a live preview. Python programs get a panel to run them in.
+5. You can then ask for a change. The same folder is edited, and you can undo it.
 
 It makes two kinds of software: **web pages** (plain HTML, CSS and ES modules, with nothing to install) and **Python command-line programs** (standard library only). Anything else is narrowed to the nearest of these, and the report says so.
 
@@ -30,6 +31,17 @@ The rules are code. The model is called only to think or to write.
 | Package | nothing | writes the report from recorded results |
 
 Each run may make at most 24 model calls. Those seen so far used 5 to 8.
+
+### Changing what was made
+
+Under the result is a box that asks "What should change?". A change does not start again:
+
+1. One call writes a small edit spec: the requirements that are new or different, and the files to edit or add. It takes the place of the spec and the plan. Code merges it into both, and checks the result by the same rules.
+2. New checks are written only for those requirements. The old checks stay, so they catch a change that breaks something.
+3. The files are edited in place. An edit that does not fit is thrown away whole and asked for again.
+4. The program is run, repaired, reviewed and packaged as before.
+
+The version before the change is kept until the next one, so a change that fails, or that you do not like, can be taken back.
 
 ```
 browser                                  server                Google
@@ -64,13 +76,14 @@ node scripts/live.mjs http://localhost:3400 /tmp/out tea   # one real build; use
 
 On 22 December 2026:
 
-- 261 unit tests, and 150 browser tests in Chromium and WebKit. Three of those (run in each browser) build a whole program from recorded model answers.
+- 286 unit tests, and 170 browser tests in Chromium and WebKit. Five of those (run in each browser) drive whole builds or changes from recorded model answers.
 - Ten real builds with Gemini over three rounds, three of them on the live site: a tea timer, a habit tracker, a CSV summary (each built more than once), a snake game, a recipe scaler and a notes tool. All ten finished, in 59 to 125 seconds, with 5 to 8 model calls each.
-- Nine of the ten ended with every counted check passing. The other failed one check because of a fault in softserve, since fixed (D12 in [DECISIONS.md](DECISIONS.md)).
+- Eight real changes to four of those programs. Six finished, in 24 to 72 seconds with 3 to 7 calls, every counted check passing and no earlier check broken. The other two were cut off by the site's own limit per address, because several ran at once.
+- Nine of the ten builds ended with every counted check passing. The other failed one check because of a fault in softserve, since fixed (D12 in [DECISIONS.md](DECISIONS.md)).
 - The downloaded folders' own tests pass outside softserve, for every build where they were run.
 - Three builds ended with serious review findings still open, which the result page and the report say.
 
-Ten builds of six small programs is a small sample. It shows that the process works, not how often it will.
+Ten builds and eight changes of six small programs is a small sample. It shows that the process works, not how often it will.
 
 ## Known gaps
 
@@ -79,7 +92,9 @@ Ten builds of six small programs is a small sample. It shows that the process wo
 - **The free allowance is small** and shared by everyone using the site. When it runs out, builds pause until midnight Pacific.
 - **Google may train on what is sent** on the free tier. The page says so.
 - Python results could be forged by generated code that sets out to do it, since it shares an interpreter with its test runner.
-- Only the newest run is stored. There are no follow-up edits.
+- Only the newest run is stored, with one version before it. Undo goes back one change, not further.
+- A change of looks alone gets no check of its own. The earlier checks still run.
+- A change cannot turn a web page into a Python program or the other way round.
 - Firefox is untested.
 - Research figures in `research/` were often read through a summariser, and many come from older models. They set starting points only.
 

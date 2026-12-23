@@ -9,7 +9,7 @@ export const REPAIR_ROUNDS = 2;
 
 /** One step makes at most one model call, and its result is saved before the next step starts. */
 export type StepName =
-  | "spec" | "ask" | "plan" | "tests" | "redCheck" | "build" | "checkBatch" | "verify" | "repair" | "judge" | "review" | "package";
+  | "spec" | "ask" | "plan" | "tests" | "redCheck" | "build" | "checkBatch" | "verify" | "repair" | "judge" | "review" | "package" | "change" | "edit";
 
 export interface KnownTest { id: string; name: string; requirement: string | null; file: string | null; testFile?: string | null }
 
@@ -80,6 +80,18 @@ export function newState(id: string, now: number, message: string, request: stri
     spec: null, plan: null, tests: null, testsHash: null, excluded: [], files: {}, results: [], best: null,
     repairRounds: 0, findings: [], reviewed: false, endedEarly: null, calls: [], log: [], output: null,
     progress: newProgress(), retryAt: null,
+  };
+}
+
+/** A new run that starts from a finished one. It has its own calls and log, and the old version stays inside it. */
+export function editState(old: RunState, id: string, now: number, message: string, request: string, attachment: RunState["attachment"]): EngineState {
+  const best = old.best ?? { files: old.files, results: old.results, label: "" };
+  return {
+    ...newState(id, now, message, request, attachment),
+    spec: old.spec, plan: old.plan, tests: old.tests, testsHash: old.testsHash, excluded: old.excluded, files: best.files,
+    edit: { number: (old.edit?.number ?? 1) + 1, summary: "", requirements: [], files: [], removed: [] },
+    turns: [...(old.turns ?? []), { message: old.message, attachment: old.attachment }],
+    previous: { ...old, previous: null }, progress: newProgress("change"),
   };
 }
 

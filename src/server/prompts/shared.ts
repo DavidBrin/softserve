@@ -26,6 +26,7 @@ export function renderSpec(spec: Spec): string {
     spec.edgeCases.length > 0 && `Edge cases\n${bullets(spec.edgeCases.map((e) => `${e.input} -> ${e.expected}`))}`,
     spec.nonGoals.length > 0 && `Not to be built\n${bullets(spec.nonGoals)}`,
     spec.decisions.length > 0 && `Settled questions (these win over the wording of any requirement)\n${bullets(spec.decisions.map((d) => `${d.question} ${d.answer}`))}`,
+    !!spec.changes?.length && `Changes made since the first version, oldest first (a later one wins over anything above that it contradicts)\n${bullets(spec.changes.map((c) => c.summary))}`,
   ));
 }
 

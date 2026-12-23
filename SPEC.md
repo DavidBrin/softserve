@@ -50,6 +50,17 @@ The state machine is code. A stage starts only when the previous artifact passed
 | red check cannot run | retried once, then stated in the report |
 | call 22 | package the best snapshot, `endedEarly: "calls"` |
 
+### Changing a finished version
+
+A change is a new run that starts from a finished one, with its own calls, log and limits. It keeps the spec, plan, tests and files, and stores the version before it as `previous` (one level).
+
+1. **Change** (model, JSON; shown as "Plan the change"). It sees the spec, plan, code and the request for the change, and answers with the difference: `summary`; new or changed `requirements`, `removedRequirements`; new or changed `files`, `removedFiles`, `removedExports`; the same for `ui`; the full `edgeCases` and `nonGoals`; a new `visualDirection` only if another look is asked for; or `cannot` with a reason, which ends the run as `failed`. Code numbers new requirements, keeps whatever an entry leaves out, and puts the merged plan through the plan gate. Quotes are looked up in the change request. Limits: 20 requirements, 14 files, a request of at least 3 characters.
+2. **Tests** (model), only for the new and changed requirements; skipped if there are none. Checks for other requirements are dropped. Old checks are kept unless their requirement changed or they name something no longer planned. The red check runs on all of them.
+3. **Edit** (model): EDIT blocks for existing files, FILE blocks for new ones. Rejected as a whole if a block does not apply, a new file is missing, nothing changed, or a file has a fault the earlier version did not have.
+4. Verify, review and package as above.
+
+If the change or edit gate runs out of attempts, the run is `failed` and the version before is one click away.
+
 ## 4. Model output formats
 
 Spec, plan, judge `{"upheld","reason"}` and review `{"findings":[...]}` are JSON. An outer markdown fence is always tolerated.
@@ -95,7 +106,7 @@ SEARCH must match exactly once: exact first, then ignoring indentation and trail
 
 `POST /api/step` with `{role, payload, strong, skip}`, validated by zod. The server owns all prompts, so it is not an open proxy. It answers with server-sent events: `model`, `text` (delta), `done` (`truncated`, usage), `error` (`kind`, message), and a comment every 10 s.
 
-- **Ladders.** Strong: 3.8 Flash, Helium, 4 Hydrogen, then the lite pair. Fast: 3.5 Flash-Lite, 3.1 Flash-Lite, then 3.8 Flash. Plan, build and repair start strong; the rest start fast.
+- **Ladders.** Strong: 3.8 Flash, Helium, 4 Hydrogen, then the lite pair. Fast: 3.5 Flash-Lite, 3.1 Flash-Lite, then 3.8 Flash. Plan, build, repair, change and edit start strong; the rest start fast.
 - A model is abandoned on 429, 5xx, or 20 s with neither thought nor text (thought summaries are switched on so a thinking model shows life; they are never forwarded). The whole ladder gets 75 s to produce a first byte. `maxDuration` is 300.
 - The client remembers failures: 2 minutes for busy, until midnight Pacific for a daily quota, and sends them as `skip`. If every model is skipped or fails for quota, the kind is `quota`. Once text has been sent, a dropped stream is an error; the client retries the step twice, avoiding that model.
 - Region: requests from the EEA, UK and Switzerland get `region`, because Google's free tier may not serve them.
@@ -125,7 +136,8 @@ One conversation. The visitor's request is a message; the build, its questions a
 - **What I will build**: kind, summary, requirements, assumptions, non-goals. Appears with the spec. Requirements later show passed, failed or not checked, in words.
 - **Building**: "Step N of 7", the stage name, what is being written, elapsed time, "Usually 1 to 3 minutes. Keep this tab open; you can come back if it closes.", Stop. The log is collapsed.
 - **Result**: the verdict, Download, and tabs Preview / Code / Report. Python has a run panel pre-filled from the first passing CLI check.
-- After a result: "Start a new request". Follow-up edits are out of scope for v1.
+- **After a result**: "Start a new request", and a second composer, "What should change?", between the verdict and the tabs. Sending it adds the text to the conversation and runs six steps instead of seven ("Plan the change" replaces two). The result then has "What changed" and "Undo this change", and says so if a check that passed before now fails.
+- A change that fails, is stopped or was left unfinished offers "Back to the last version", which puts the text back in the box. "Start over" is not offered there.
 
 Verdict wording: "7 of 8 requirements passed their checks." Never "all correct". A serious review finding that is still open is said right below it. Below it: "The checks were written by the same AI, so try it yourself too."
 

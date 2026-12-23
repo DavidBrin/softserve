@@ -1,4 +1,4 @@
-export { createEngine } from "./engine";
+export { createEngine, MIN_CHANGE } from "./engine";
 export { createStore } from "./store";
 export { packageRun } from "./package";
 export { verdict, type Outcome } from "./verdict";

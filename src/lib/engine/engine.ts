@@ -1,25 +1,28 @@
 import { RunElsewhereError, StepError, type Engine, type Live, type LogEntry, type Role, type RunState, type StepErrorKind, type StepOptions, type StepPayloads } from "../types";
 import { browserLocks } from "./locks";
-import { adopt, ATTEMPTS, enter, MAX_CALLS, newState, patch, sentence, type EngineOptions, type EngineState, type Step, type StepIO, type StepName } from "./state";
+import { adopt, ATTEMPTS, editState, enter, MAX_CALLS, newState, patch, sentence, type EngineOptions, type EngineState, type Step, type StepIO, type StepName } from "./state";
 import { applyAnswers, askStep, planStep, specStep } from "./steps/spec";
 import { redCheckStep, testsStep } from "./steps/tests";
 import { buildStep, checkBatchStep } from "./steps/build";
 import { verifyStep } from "./steps/verify";
 import { judgeStep, repairStep } from "./steps/repair";
 import { reviewStep } from "./steps/review";
+import { changeStep, editStep } from "./steps/change";
 import { packaged, packageStep } from "./steps/package";
 
 const STEPS: Record<StepName, Step> = {
   spec: specStep, ask: askStep, plan: planStep, tests: testsStep, redCheck: redCheckStep, build: buildStep, checkBatch: checkBatchStep,
-  verify: verifyStep, repair: repairStep, judge: judgeStep, review: reviewStep, package: packageStep,
+  verify: verifyStep, repair: repairStep, judge: judgeStep, review: reviewStep, package: packageStep, change: changeStep, edit: editStep,
 };
 /** Per step. The client has already retried a dropped connection, so that kind waits for the visitor. */
 const RETRY_AFTER = [10_000, 30_000];
 const RETRIED: StepErrorKind[] = ["busy", "rate", "server"];
+/** A change can be short: "add undo". */
+export const MIN_CHANGE = 3;
 const LIVE_EVERY = 100;
 const IDLE: Live = { role: null, model: null, text: "" };
 const WROTE: Record<Role, string> = {
-  spec: "Spec written", plan: "Plan written", tests: "Tests written", build: "Code written", repair: "Repair written", judge: "Disputed test judged", review: "Code reviewed",
+  spec: "Spec written", plan: "Plan written", tests: "Tests written", build: "Code written", repair: "Repair written", judge: "Disputed test judged", review: "Code reviewed", change: "Change planned", edit: "Code edited",
 };
 
 export function createEngine(deps: EngineOptions): Engine {
@@ -243,6 +246,30 @@ export function createEngine(deps: EngineOptions): Engine {
       }
       void forgetOthers(fresh.id);
       await drive(fresh, true);
+    },
+    async edit(message, attachment) {
+      const old = current;
+      if (session || old?.status !== "done" || !old.spec || !old.plan || !old.tests) throw new Error("There is no finished version to change.");
+      const checked = deps.gates.checkRequest(message, attachment?.text ?? null, MIN_CHANGE);
+      if (!checked.ok) throw new Error(checked.message);
+      halt();
+      retries = 0;
+      const fresh = editState(old, newId(), now(), message, checked.request, attachment && { name: attachment.name, chars: attachment.text.length });
+      const driving = drive(fresh, true); // saves the new run first, with the old version inside it
+      void queue(() => deps.store.remove(old.id));
+      await driving;
+    },
+    async undo(saved) {
+      const from = saved ?? current;
+      if (!from?.previous) return;
+      if (!await acquire(from.id)) throw new RunElsewhereError();
+      halt();
+      retries = 0;
+      const back = adopt({ ...from.previous, updatedAt: now() });
+      void commit(back);
+      const done = queue(() => deps.store.remove(from.id));
+      letGo();
+      await done;
     },
     async answer(answers) {
       if (current?.status === "asking") await drive(applyAnswers(current, answers, { log }));

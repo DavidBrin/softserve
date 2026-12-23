@@ -44,6 +44,6 @@ describe("verdict and findings", () => {
     expect(checkFindings("??", {}, spec).value).toBeNull();
   });
   it("exports the gates object", () => {
-    expect(Object.keys(gates)).toHaveLength(15);
+    expect(Object.keys(gates)).toHaveLength(18);
   });
 });

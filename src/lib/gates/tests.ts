@@ -295,7 +295,27 @@ function parseChecks(raw: string): { value: unknown } | { error: string } | null
   return /^\s*(```\w*\s*)?\{/.test(head) ? readJson(head) : null;
 }
 
-export const checkTests: Gates["checkTests"] = (raw, spec, plan) => {
+const EMPTY: TestSuite = { files: {}, ui: [], cli: [] };
+
+/** The checks that still hold after a change: those of untouched requirements that fit the new plan. */
+export const keepTests: Gates["keepTests"] = (tests, spec, plan, changed) => {
+  const requirements = spec.requirements.filter((r) => !changed.includes(r.id));
+  if (!requirements.length) return EMPTY;
+  // Sent through the gate again, which cuts out single tests that name another requirement or a planned name that is gone.
+  const raw = [`=== CHECKS ===\n${JSON.stringify({ ui: tests.ui, cli: tests.cli })}\n=== END CHECKS ===`,
+    ...Object.entries(tests.files).map(([path, text]) => `=== FILE: ${path} ===\n${text.trimEnd()}\n=== END FILE ===`)].join("\n");
+  return checkTests(raw, { ...spec, requirements }, plan).value ?? EMPTY;
+};
+
+export const checkTests: Gates["checkTests"] = (raw, spec, plan, only) => {
+  if (only) {
+    // Checks for requirements that already have theirs are left out rather than sent back.
+    const others = spec.requirements.map((r) => r.id).filter((id) => !only.includes(id));
+    const all = checkTests(raw, spec, plan);
+    const value = all.value && keepTests(all.value, spec, plan, others);
+    const empty = !value || (!value.ui.length && !value.cli.length && !Object.keys(value.files).length);
+    return { ...all, value: empty ? null : value, problems: all.problems.filter((p) => !others.some((id) => p.startsWith(`${id} has no check`))) };
+  }
   const problems: string[] = [];
   const notes: string[] = [];
   const web = spec.kind === "web";

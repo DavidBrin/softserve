@@ -35,7 +35,9 @@ export function fakeGates(): Gates {
   return {
     readAttachment: () => ({ ok: false, problem: "empty", message: "unused" }),
     checkRequest: (m, a) => (m.length < 12 ? { ok: false, problem: "too-short", message: "Say a little more." } : { ok: true, request: a ? `${m}\n\n${a}` : m }),
-    checkSpec: gate, checkPlan: gate, checkTests: gate,
+    checkSpec: gate, checkPlan: gate, checkTests: gate, checkChange: gate,
+    keepTests: (tests, _spec, _plan, changed) => ({ ...tests, ui: tests.ui.filter((c) => !changed.includes(c.requirement)), cli: tests.cli.filter((c) => !changed.includes(c.requirement)) }),
+    mergeTests: (a, b) => ({ files: { ...a.files, ...b.files }, ui: [...a.ui, ...b.ui], cli: [...a.cli, ...b.cli] }),
     uncovered: (spec, tests, excluded) => {
       const out = new Set(excluded.map((e) => e.id));
       const units = Object.values(tests.files).flatMap((t) => [...t.matchAll(UNIT)].map((m) => ({ id: m[1] ? `unit:${m[1]} ${m[2]}` : `unit:test_${m[3]}_${m[4]}`, r: m[1] ?? m[3] })));
@@ -92,6 +94,8 @@ export function fakeModel(kind: Kind, queue: Partial<Record<Role, Reply[]>> = {}
     build: (p) => ({ files: Object.fromEntries(p.write.map((w: string) => [w, code(w)])) }),
     repair: (p) => ({ rootCause: "A wrong sign", files: Object.fromEntries(Object.keys(p.files).map((f) => [f, `REAL fixed ${f}`])) }),
     judge: () => ({ upheld: false, reason: "The spec says so" }), review: () => ({ value: [] }),
+    change: (p) => ({ value: { cannot: "", summary: "It also does R4.", spec: { ...p.spec, requirements: [...p.spec.requirements, req("R4")] }, plan: p.plan, requirements: ["R4"], files: ["src/add.js"], removed: [] } }),
+    edit: (p) => ({ files: { [p.write[0]]: `REAL edited ${p.write[0]}` } }),
   };
   const call: CallStep = async (role, payload, opts = {}) => {
     calls.push({ role, payload, opts });

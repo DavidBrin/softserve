@@ -67,6 +67,8 @@ function specDoc(s: RunState): string {
     `# Spec: ${line(spec.title)}`,
     line(spec.summary),
     `Kind: ${spec.kind === "web" ? "web page" : "Python command-line program"}`,
+    !!spec.changes?.length && "## Changes since the first version",
+    !!spec.changes?.length && list(spec.changes.map((c) => c.summary), ""),
     "## Requirements",
     table(["Id", "Requirement", "Given", "When", "Then", "Comes from"], spec.requirements.map((r) =>
       [r.id, r.statement, r.given, r.when, r.then, r.quote !== null ? `Your words: "${r.quote}"` : `Assumption: ${r.assumption ?? "not stated"}`])),
@@ -101,6 +103,10 @@ function report(s: RunState): string {
     `# Report: ${line(spec?.title ?? "unfinished run")}`,
     `**${outcome.headline}**`,
     "The checks were written by the same AI that wrote the code, so try it yourself too.",
+    s.edit && "## This change",
+    s.edit && line(s.edit.summary),
+    s.edit && (s.edit.requirements.length ? `New or changed requirements: ${s.edit.requirements.join(", ")}. Checks of the other requirements were kept from the version before and run again.`
+      : "It changed no requirement, so it has no check of its own. The checks of the version before were run again."),
     s.endedEarly === "calls" && "The run stopped at its limit of model calls. This is the best version it had.",
     s.endedEarly === "build" && "Some files were not finished properly within the allowed attempts when the code was first written.",
     progress?.cutOff && `The process stopped before its end: ${line(progress.cutOff)} This is the best version it had.`,
@@ -128,7 +134,7 @@ function report(s: RunState): string {
     "## Assumptions", list(assumptions, "None."),
     "## Not included", list(spec?.nonGoals ?? [], "Nothing was ruled out."),
     "## How it was made",
-    `${s.calls.length} model calls, ${s.repairRounds} repair ${s.repairRounds === 1 ? "round" : "rounds"}.`,
+    `${s.edit ? "For this change: " : ""}${s.calls.length} model calls, ${s.repairRounds} repair ${s.repairRounds === 1 ? "round" : "rounds"}.`,
     models.size > 0 && table(["Model", "Calls"], [...models].map(([m, n]) => [m, String(n)])),
   ]);
 }

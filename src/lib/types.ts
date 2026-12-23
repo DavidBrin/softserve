@@ -25,6 +25,8 @@ export interface Spec {
   questions: Question[];
   /** Added by code from answers or defaults, never by the model. */
   decisions: { question: string; answer: string; byUser: boolean }[];
+  /** Changes made to the first version, oldest first. A later one wins over anything it contradicts. */
+  changes?: { request: string; summary: string }[];
 }
 
 export interface PlannedExport { name: string; kind: "function" | "class" | "const"; signature: string; behaviour: string }
@@ -86,7 +88,7 @@ export interface CheckResult {
 }
 export interface Finding { file: string; quote: string; requirement: string | null; severity: "high" | "low"; problem: string; failure: string }
 
-export type Role = "spec" | "plan" | "tests" | "build" | "repair" | "judge" | "review";
+export type Role = "spec" | "plan" | "tests" | "build" | "repair" | "judge" | "review" | "change" | "edit";
 export type StepErrorKind = "busy" | "quota" | "region" | "rate" | "input" | "blocked" | "network" | "aborted" | "server";
 export class StepError extends Error {
   constructor(public kind: StepErrorKind, message: string) { super(message); this.name = "StepError" }
@@ -95,11 +97,16 @@ export class StepError extends Error {
 export interface StepPayloads {
   spec: { request: string; problems: string[] };
   plan: { spec: Spec; problems: string[] };
-  tests: { spec: Spec; plan: Plan; problems: string[] };
+  /** only = write checks for these requirement ids; the others already have theirs */
+  tests: { spec: Spec; plan: Plan; only?: string[]; problems: string[] };
   build: { spec: Spec; plan: Plan; write: string[]; existing: FileMap; problems: string[] };
   repair: { spec: Spec; plan: Plan; files: FileMap; tests: TestSuite; failures: CheckResult[]; findings: Finding[]; previousAttempt: string; problems: string[] };
   judge: { spec: Spec; plan: Plan; test: string; claim: string; problems: string[] };
   review: { spec: Spec; plan: Plan; files: FileMap; results: CheckResult[]; problems: string[] };
+  /** the small edit spec for a finished program */
+  change: { request: string; spec: Spec; plan: Plan; files: FileMap; problems: string[] };
+  /** spec and plan already describe the program after the change */
+  edit: { request: string; summary: string; spec: Spec; plan: Plan; files: FileMap; write: string[]; restyle: boolean; problems: string[] };
 }
 export interface StepUsage { model: string; inputTokens: number; outputTokens: number; ms: number }
 export interface StepResult { text: string; truncated: boolean; usage: StepUsage }
@@ -167,6 +174,12 @@ export interface RunState {
   calls: (StepUsage & { role: Role })[];
   log: LogEntry[];
   output: FileMap | null; // the packaged folder
+  /** Set when this run changes a finished version. request, message and attachment are then those of the change. */
+  edit?: { number: number; summary: string; requirements: string[]; files: string[]; removed: string[]; restyle?: boolean } | null;
+  /** What was asked before this run, oldest first, for display. */
+  turns?: { message: string; attachment: { name: string; chars: number } | null }[];
+  /** The version before this change, so it can be taken back. It holds no `previous` of its own. */
+  previous?: RunState | null;
 }
 /** UI-only, never persisted. */
 export interface Live { role: Role | null; model: string | null; text: string }
@@ -178,16 +191,22 @@ export interface Gate<T> { value: T | null; problems: string[]; notes: string[] 
 export interface ParsedFiles { files: FileMap; truncated: string[]; problems: string[] }
 export interface Edit { path: string; search: string; replace: string }
 export interface ParsedRepair { rootCause: string; files: FileMap; edits: Edit[]; disputes: { checkId: string; claim: string }[]; truncated: string[]; problems: string[] }
+/** The edit spec, already merged. cannot = why nothing can be done, or "". */
+export interface Change { cannot: string; spec: Spec; plan: Plan; summary: string; requirements: string[]; files: string[]; removed: string[] }
 export interface Verdict { upheld: boolean; reason: string }
 export type IntakeProblem = "empty" | "too-short" | "too-long" | "wrong-type" | "empty-file" | "not-text" | "too-many-files";
 
 /** S1: src/lib/gates/index.ts exports these as plain functions. */
 export interface Gates {
   readAttachment(files: { name: string; bytes: Uint8Array }[]): { ok: true; name: string; text: string } | { ok: false; problem: IntakeProblem; message: string };
-  checkRequest(message: string, attachmentText: string | null): { ok: true; request: string } | { ok: false; problem: IntakeProblem; message: string };
+  checkRequest(message: string, attachmentText: string | null, min?: number): { ok: true; request: string } | { ok: false; problem: IntakeProblem; message: string };
   checkSpec(raw: string, request: string): Gate<Spec>;
-  checkPlan(raw: string, spec: Spec): Gate<Plan>;
-  checkTests(raw: string, spec: Spec, plan: Plan): Gate<TestSuite>;
+  checkPlan(raw: string, spec: Spec, maxFiles?: number): Gate<Plan>;
+  checkTests(raw: string, spec: Spec, plan: Plan, only?: string[]): Gate<TestSuite>;
+  checkChange(raw: string, request: string, spec: Spec, plan: Plan): Gate<Change>;
+  /** the checks of requirements that did not change and still fit the plan */
+  keepTests(tests: TestSuite, spec: Spec, plan: Plan, changed: string[]): TestSuite;
+  mergeTests(kept: TestSuite, fresh: TestSuite): TestSuite;
   /** requirement ids with no non-excluded check */
   uncovered(spec: Spec, tests: TestSuite, excluded: { id: string }[]): string[];
   /** two stub sets: one whose functions throw, one whose functions return a sentinel */
@@ -213,6 +232,10 @@ export interface Store { save(s: RunState): Promise<void>; latest(): Promise<Run
 /** S4: src/lib/engine/index.ts exports createEngine(deps). S5 only talks to this. */
 export interface Engine {
   start(message: string, attachment: { name: string; text: string } | null): Promise<void>;
+  /** change the finished version; rejects with a message when the request is unusable */
+  edit(message: string, attachment: { name: string; text: string } | null): Promise<void>;
+  /** go back to the version before the current change */
+  undo(state?: RunState): Promise<void>;
   /** question id to answer text; missing ids take the default */
   answer(answers: Record<string, string>): Promise<void>;
   stop(): void;

@@ -32,11 +32,11 @@ export const readAttachment: Gates["readAttachment"] = (files) => {
   return { ok: true, name, text };
 };
 
-export const checkRequest: Gates["checkRequest"] = (message, attachmentText) => {
+export const checkRequest: Gates["checkRequest"] = (message, attachmentText, min = MIN) => {
   const request = [message, attachmentText ?? ""].map((s) => lf(s).trim()).filter(Boolean).join("\n\n");
   if (!request) return reject("empty", "Say what you would like built, or attach a file that does.");
-  if (request.length < MIN)
-    return reject("too-short", `That is only ${request.length} characters. Describe what you want in at least ${MIN}.`);
+  if (request.length < min)
+    return reject("too-short", `That is only ${request.length} characters. Describe what you want in at least ${min}.`);
   if (request.length > MAX)
     return reject("too-long", `Your request has ${n(request.length)} characters, attachment included. The limit is ${n(MAX)}.`);
   return { ok: true, request };

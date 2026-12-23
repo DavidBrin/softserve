@@ -1,14 +1,15 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { RunElsewhereError, STAGES, type Live, type RunState } from "@/lib/types";
+import { MIN_CHANGE } from "@/lib/engine";
+import { RunElsewhereError, type Live, type RunState } from "@/lib/types";
 import { Composer, type Draft } from "./composer";
-import { Building, Log, Questions, Request, SpecReply } from "./conversation";
+import { Building, Log, Questions, Requests, SpecReply } from "./conversation";
 import type { UiDeps } from "./deps";
 import { Machine } from "./machine";
 import { Mark } from "./marks";
 import { Notice, situation, type Action } from "./notice";
 import { Result, useVerdict } from "./result";
-import { activity, stageIndex, stageLabel, zipName } from "./words";
+import { activity, stageIndex, stageLabel, stagesOf, zipName } from "./words";
 
 const QUIET: Live = { role: null, model: null, text: "" };
 const EMPTY: Draft = { text: "", attachment: null };
@@ -39,7 +40,7 @@ export function App({ create }: { create: () => UiDeps }) {
       setStorageBroken(!d.store.persistent);
       if (!last || d.engine.state()) return;
       // Nothing can be done with this one but write it again, so give the text back instead of a dead end.
-      if (last.status === "failed" && last.pauseReason === "region") { setDraft((now) => (now.text || now.attachment ? now : original(last))); return; }
+      if (last.status === "failed" && last.pauseReason === "region" && !last.previous) { setDraft((now) => (now.text || now.attachment ? now : original(last))); return; }
       if (last.status === "done" || last.status === "failed" || last.status === "asking") { loaded.current = last.id; void d.engine.resume(last); }
       else setSaved(last);
     }).catch(() => { if (!gone) setStorageBroken(true); });
@@ -58,18 +59,18 @@ export function App({ create }: { create: () => UiDeps }) {
     : now ? `${now.title}. ${now.retrying ? "It will retry by itself." : now.body}`
     : shown.status === "asking" ? "There are questions to answer before the build starts."
     : shown.status === "done" && verdict ? `${shown.endedEarly ? "Ended early" : "Finished"}. ${verdict.headline}`
-    : shown.status === "running" ? `Step ${stageIndex(shown) + 1} of ${STAGES.length}. ${stageLabel(shown)}.` : "";
+    : shown.status === "running" ? `Step ${stageIndex(shown) + 1} of ${stagesOf(shown).length}. ${stageLabel(shown)}.` : "";
   useEffect(() => { if (news) setSaid(news); }, [news]);
   useEffect(() => { if (storageBroken) setSaid("Progress cannot be saved in this browser."); }, [storageBroken]);
 
   // A file dropped while there is no composer must not replace the page.
-  const composing = !shown;
+  const composing = !shown || shown.status === "done";
   useEffect(() => {
     if (composing) return;
     const catchFile = (e: DragEvent) => {
       if (!e.dataTransfer?.types.includes("Files")) return;
       e.preventDefault();
-      if (e.type === "drop") setSaid("That file was not used. Attach it when you start a new request.");
+      if (e.type === "drop") setSaid("That file was not used. Attach it when this has finished.");
     };
     window.addEventListener("dragover", catchFile);
     window.addEventListener("drop", catchFile);
@@ -91,10 +92,44 @@ export function App({ create }: { create: () => UiDeps }) {
     setError(null);
     deps.engine.start(draft.text, draft.attachment).catch((e: unknown) => {
       const message = e instanceof Error && e.message ? e.message : "The build could not start. Send it again.";
+      setDraft(draft);
       setError(message);
       setSaid(message);
     });
+    setDraft(EMPTY); // the same box asks for changes once this is finished
     window.scrollTo({ top: 0 });
+  }
+
+  function change() {
+    if (!deps) return;
+    const empty = !draft.text.trim() && !draft.attachment;
+    const check = deps.checkRequest(draft.text, draft.attachment?.text ?? null, MIN_CHANGE);
+    if (!check.ok) {
+      const message = empty ? "Say what should change, or attach a file that does." : check.message;
+      setError(message);
+      setSaid(message);
+      document.getElementById("change")?.focus();
+      return;
+    }
+    sent.current = draft;
+    setError(null);
+    deps.engine.edit(draft.text, draft.attachment).catch((e: unknown) => {
+      const message = e instanceof Error && e.message ? e.message : "The change could not start. Send it again.";
+      setDraft(draft);
+      setError(message);
+      setSaid(message);
+    });
+    setDraft(EMPTY);
+    window.scrollTo({ top: 0 });
+  }
+
+  /** Back to the version before the change, with the text of the change in the box so it can be reworded. */
+  function back(r: RunState) {
+    if (!deps) return;
+    const next = original(r);
+    setElsewhere(false);
+    setError(null);
+    deps.engine.undo(r).then(() => { setSaved(null); setDraft(next); setSaid("Back to the version before. Your change is in the box."); }).catch(refused);
   }
 
   function reset(next: Draft) {
@@ -138,7 +173,8 @@ export function App({ create }: { create: () => UiDeps }) {
     if (a === "stop") deps.engine.stop();
     if (a === "continue") resume(run ? undefined : shown);
     if (a === "restart") reset(EMPTY);
-    if (a === "edit") reset(original(shown));
+    if (a === "back" || (a === "edit" && shown.previous)) back(shown);
+    else if (a === "edit") reset(original(shown));
     if (a === "download") { setElsewhere(false); await deps.engine.finishNow().then(() => download(deps.engine.state()), refused); }
   }
 
@@ -158,14 +194,17 @@ export function App({ create }: { create: () => UiDeps }) {
         )}
         {shown && deps && (
           <>
-            <Request run={shown} />
+            <Requests run={shown} />
             <SpecReply run={shown} verdict={verdict} />
             {now && <><Notice now={now} retryIn={retryIn} onAction={(a) => void act(a)} /><Log run={shown} /></>}
             {!now && shown.status === "asking" && shown.spec && <Questions key={shown.id} questions={shown.spec.questions} onAnswer={(answers) => deps.engine.answer(answers).catch(refused)} />}
             {!now && shown.status === "running" && <Building run={shown} live={live} />}
             {shown.status === "done" && verdict && (
               <Result key={shown.id} deps={deps} run={shown} verdict={verdict} takeFocus={loaded.current !== shown.id} onDownload={() => download(shown)}
-                onNew={() => { if (downloaded.current === shown.id || window.confirm("You have not downloaded this one. Starting a new request removes it from this browser.")) reset(EMPTY); }} />
+                onNew={() => { if (downloaded.current === shown.id || window.confirm("You have not downloaded this one. Starting a new request removes it from this browser.")) reset(EMPTY); }}
+                onUndo={() => { if (window.confirm("Go back to the version before this change? This version is removed from this browser.")) back(shown); }}>
+                <Composer deps={deps} draft={draft} setDraft={setDraft} error={error} setError={setError} announce={setSaid} onSend={change} change={shown.spec?.kind ?? "web"} />
+              </Result>
             )}
           </>
         )}

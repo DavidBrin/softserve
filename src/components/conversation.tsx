@@ -5,11 +5,25 @@ import type { RequirementStatus } from "./deps";
 import { Mark } from "./marks";
 import { activity, plural } from "./words";
 
-export function Request({ run }: { run: RunState }) {
+/** Everything asked for so far: the first request, then each change. */
+export function Requests({ run }: { run: RunState }) {
+  return [...(run.turns ?? []), run].map((t, i) => (
+    <section key={i} className="request" aria-label={i === 0 ? "Your request" : `Change ${i}`}>
+      <p>{t.message || "See the attached file."}</p>
+      {t.attachment && <p className="request-file"><Mark kind="file" />{t.attachment.name}, {t.attachment.chars.toLocaleString("en-US")} characters</p>}
+    </section>
+  ));
+}
+
+function ChangeReply({ run }: { run: RunState }) {
+  const edit = run.edit!;
+  if (!edit.summary) return null; // still being planned
+  const touched = run.spec?.requirements.filter((r) => edit.requirements.includes(r.id)) ?? [];
   return (
-    <section className="request" aria-label="Your request">
-      <p>{run.message || "See the attached file."}</p>
-      {run.attachment && <p className="request-file"><Mark kind="file" />{run.attachment.name}, {run.attachment.chars.toLocaleString("en-US")} characters</p>}
+    <section className="reply spec">
+      <h2>{run.status === "done" ? "What changed" : "What I will change"}</h2>
+      <p className="spec-summary">{edit.summary}</p>
+      {touched.length > 0 && run.status !== "done" && <><h3>New or different</h3><ul>{touched.map((r) => <li key={r.id}>{r.statement}{r.assumption && <> (assumed: {r.assumption})</>}</li>)}</ul></>}
     </section>
   );
 }
@@ -24,6 +38,7 @@ export function Status({ status }: { status: RequirementStatus }) {
 export function SpecReply({ run, verdict }: { run: RunState; verdict: Outcome | null }) {
   const spec = run.spec;
   if (!spec) return null;
+  if (run.edit && run.status !== "done") return <ChangeReply run={run} />;
   const assumptions = spec.requirements.filter((r) => r.assumption);
   const body = (
     <>
@@ -37,7 +52,12 @@ export function SpecReply({ run, verdict }: { run: RunState; verdict: Outcome | 
       {spec.decisions.length > 0 && <><h3>Settled</h3><ul>{spec.decisions.map((d) => <li key={d.question}>{d.question} <strong>{d.answer}</strong>{!d.byUser && " (default)"}</li>)}</ul></>}
     </>
   );
-  if (run.status === "done") return <details className="reply spec"><summary>What was asked for: {plural(spec.requirements.length, "requirement")}</summary>{body}</details>;
+  if (run.status === "done") return (
+    <>
+      {run.edit && <ChangeReply run={run} />}
+      <details className="reply spec"><summary>What was asked for: {plural(spec.requirements.length, "requirement")}</summary>{body}</details>
+    </>
+  );
   return <section className="reply spec"><h2>What I will build</h2>{body}</section>;
 }
 
@@ -135,8 +155,8 @@ export function Building({ run, live }: { run: RunState; live: Live }) {
   const now = activity(run, live);
   return (
     <section className="reply building">
-      <h2>Building</h2>
-      <p className="estimate">Usually 1 to 3 minutes. Keep this tab open; you can come back if it closes.</p>
+      <h2>{run.edit ? "Changing it" : "Building"}</h2>
+      <p className="estimate">{run.edit ? "Usually about a minute." : "Usually 1 to 3 minutes."} Keep this tab open; you can come back if it closes.</p>
       <p className="activity">{now.line}</p>
       <LivePane body={now.body} code={now.code} />
       <Log run={run} />

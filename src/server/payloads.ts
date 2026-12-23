@@ -24,6 +24,7 @@ const spec = z.object({
   nonGoals: z.array(line).max(40),
   questions: z.array(z.object({ id: text(100), question: line, why: line, options: z.array(line).max(20), defaultIndex: z.number() })).max(10),
   decisions: z.array(z.object({ question: line, answer: line, byUser: z.boolean() })).max(10),
+  changes: z.array(z.object({ request: clip(500), summary: clip(4_000) })).max(20).optional(),
 });
 
 const plan = z.object({
@@ -75,10 +76,12 @@ const finding = z.object({
   file: path, quote: clip(2_000), requirement: text(20).nullable(), severity: z.enum(["high", "low"]), problem: clip(2_000), failure: clip(2_000),
 });
 
+const changeRequest = text(24_000).refine((s) => s.trim().length >= 3, "too short");
+
 const PAYLOADS = {
   spec: z.object({ request: text(24_000).refine((s) => s.trim().length >= 12, "too short"), problems }),
   plan: z.object({ spec, problems }),
-  tests: z.object({ spec, plan, problems }),
+  tests: z.object({ spec, plan, only: z.array(text(20)).min(1).max(20).optional(), problems }),
   build: z.object({ spec, plan, write: z.array(path).min(1).max(8), existing: fileMap, problems })
     .refine((p) => p.write.every((w) => p.plan.files.some((f) => f.path === w)), "write lists a file that is not planned"),
   repair: z.object({
@@ -86,6 +89,8 @@ const PAYLOADS = {
   }),
   judge: z.object({ spec, plan, test: text(100_000), claim: clip(4_000), problems }),
   review: z.object({ spec, plan, files: fileMap, results: clipList(result, 150), problems }),
+  change: z.object({ request: changeRequest, spec, plan, files: fileMap, problems }),
+  edit: z.object({ request: changeRequest, summary: clip(4_000), spec, plan, files: fileMap, write: z.array(path).max(20), restyle: z.boolean(), problems }),
 } satisfies { [R in Role]: z.ZodType<StepPayloads[R]> };
 
 const envelope = z.object({

@@ -25,7 +25,7 @@
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
-body { margin: 0; background: var(--steel); color: var(--ink); font: 400 1.0625rem/1.5 var(--font); overflow-wrap: anywhere; }
+body { font-variant-ligatures: no-common-ligatures;  margin: 0; background: var(--steel); color: var(--ink); font: 400 1.0625rem/1.5 var(--font); overflow-wrap: anywhere; }
 h1, h2, h3, p, ul, ol, fieldset, pre { margin: 0; padding: 0; }
 h2 { font-size: 1.5rem; line-height: 1.2; font-weight: 600; }
 h3 { font-size: 1.0625rem; font-weight: 600; margin-top: 1.25rem; }
@@ -100,6 +100,7 @@ main > * + * { margin-top: 2rem; }
 .composer textarea::placeholder { color: var(--quiet); opacity: 1; }
 .composer-row { display: flex; align-items: center; gap: .75rem; padding: .625rem; }
 .composer-row .primary { min-width: 6rem; margin-left: auto; }
+.start[data-change] .composer-row button[type="submit"] { margin-left: auto; }
 .file-rules { font-size: .9375rem; line-height: 1.3; color: var(--quiet); }
 .chip { display: inline-flex; align-items: center; gap: .5rem; max-width: calc(100% - 1.25rem); margin: 0 .625rem; padding: .15rem .15rem .15rem .6rem; background: var(--steel); border-radius: 5px; font-size: .9375rem; }
 .chip-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -171,7 +172,9 @@ main > .log { margin-top: 1rem; }
 .verdict .actions .button { min-height: 3.25rem; }
 .download { font-size: 1.1875rem; padding-inline: 1.5rem; }
 .verdict .how-to-run { margin-top: .75rem; color: var(--quiet); }
-.workspace { margin-top: 2rem; }
+.result .start { margin-top: 1.75rem; }
+.start[data-change] textarea { min-height: 4.5rem; }
+.workspace { margin-top: 1.75rem; }
 .tabs { display: flex; gap: .25rem; }
 .tabs button { min-height: 2.75rem; padding: .4rem 1.25rem; border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; background: none; font-weight: 500; cursor: pointer; }
 .tabs button:hover { background: var(--bay); }

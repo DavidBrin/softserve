@@ -3,15 +3,30 @@ import type { RunState } from "@/lib/types";
 import { Mark } from "./marks";
 import { hasSnapshot, quotaReset } from "./words";
 
-export type Action = "retry" | "stop" | "continue" | "download" | "restart" | "edit" | "again";
+export type Action = "retry" | "stop" | "continue" | "download" | "restart" | "edit" | "again" | "back";
 export interface Situation { id: string; title: string; body: string; actions: Action[]; retrying?: boolean }
 
 export const LABELS: Record<Action, string> = {
-  retry: "Retry now", stop: "Stop", continue: "Continue", download: "Download what exists", restart: "Start over", edit: "Edit request", again: "Try again",
+  retry: "Retry now", stop: "Stop", continue: "Continue", download: "Download what exists", restart: "Start over", edit: "Edit request", again: "Try again", back: "Back to the last version",
 };
 
 /** The situations table in SPEC section 7. Null means there is nothing to say. */
 export function situation(run: RunState, reopened: boolean, elsewhere = false): Situation | null {
+  const s = plain(run, reopened, elsewhere);
+  if (!s || !run.previous || s.id === "elsewhere" || s.retrying) return s;
+  // The finished version is still there, so the way out is back to it and never a fresh start.
+  const actions: Action[] = [...s.actions.filter((a) => a !== "restart"), "back"];
+  const safe = "The version before it is safe.";
+  switch (s.id) {
+    case "failed": return { ...s, title: "This change could not be made", body: `${s.body} ${safe}`, actions };
+    case "stopped": return { ...s, title: "You stopped this change", actions };
+    case "reopened": return { ...s, title: "You have an unfinished change", actions };
+    case "region": return { ...s, body: `softserve runs on that free tier, so it cannot make this change here. ${safe}`, actions };
+    default: return { ...s, actions };
+  }
+}
+
+function plain(run: RunState, reopened: boolean, elsewhere = false): Situation | null {
   const what: Action[] = hasSnapshot(run) ? ["download"] : [];
   if (elsewhere) return { id: "elsewhere", title: "This build is running in another tab", body: "Go to that tab to follow it, or close it and continue here.", actions: ["continue"] };
   if (reopened) return { id: "reopened", title: "You have an unfinished build", body: "Everything up to the last finished step was saved in this browser.", actions: ["continue", "restart"] };
