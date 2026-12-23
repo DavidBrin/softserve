@@ -99,7 +99,7 @@ export interface StepPayloads {
 }
 export interface StepUsage { model: string; inputTokens: number; outputTokens: number; ms: number }
 export interface StepResult { text: string; truncated: boolean; usage: StepUsage }
-export interface StepOptions { signal?: AbortSignal; strong?: boolean; onText?: (soFar: string) => void; onModel?: (model: string) => void }
+export interface StepOptions { signal?: AbortSignal; strong?: boolean; /** a model to skip for this call: the one whose last answer failed its gate */ avoid?: string; onText?: (soFar: string) => void; onModel?: (model: string) => void }
 export type CallStep = <R extends Role>(role: R, payload: StepPayloads[R], opts?: StepOptions) => Promise<StepResult>;
 
 /** Runs generated code in the isolated frame. Implementations never throw for a failing program. */
@@ -141,6 +141,8 @@ export interface RunState {
   stage: StageId;
   status: "running" | "asking" | "paused" | "stopped" | "done" | "failed";
   pauseReason: StepErrorKind | null;
+  /** When an automatic retry will happen, for the countdown. */
+  retryAt?: number | null;
   error: string | null;
   spec: Spec | null;
   plan: Plan | null;
