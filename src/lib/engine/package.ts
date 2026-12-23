@@ -31,6 +31,9 @@ export function packageRun(s: RunState, singleFileHtml: string | null): FileMap 
 }
 
 function readme(s: RunState, source: string[], tests: string[], web: boolean, single: boolean): string {
+  // Disputed tests are left out of the results but are still in the folder.
+  const failing = deliveredResults(s).filter((r) => r.layer === "unit" && r.status === "fail").length
+    + s.excluded.filter((e) => e.why === "disputed" && e.id.startsWith("unit:")).length;
   const purpose = new Map(s.plan?.files.map((f) => [f.path, f.purpose]));
   const extras: [string, string][] = [
     ...(web && single ? [["open-me.html", "The whole page in one file, for opening by double-click"] as [string, string]] : []),
@@ -41,7 +44,7 @@ function readme(s: RunState, source: string[], tests: string[], web: boolean, si
     ["REPORT.md", "What was checked, what passed and what did not"],
   ];
   const serve = "Browsers block modules opened from disk, so serve the folder and open the address it prints:\n\n```\nnpx serve .\n```\n\nor `python3 -m http.server 8000`, then http://localhost:8000.";
-  const run = !web ? "You need Python 3. In this folder:\n\n```\npython3 main.py\n```\n\nNothing else has to be installed."
+  const run = !web ? "You need Python 3.10 or newer. In this folder:\n\n```\npython3 main.py\n```\n\nNothing else has to be installed."
     : single ? `Double-click \`open-me.html\`.\n\nTo work on the source instead, use \`index.html\`. ${serve}` : `Open \`index.html\` through a local server. ${serve}`;
   const test = !tests.length ? "This folder has no unit tests."
     : web ? "You need Node 20 or later. In this folder:\n\n```\nnode --test\n```" : "In this folder:\n\n```\npython3 -m unittest\n```";
@@ -51,6 +54,7 @@ function readme(s: RunState, source: string[], tests: string[], web: boolean, si
     `**${verdict(s).headline}** See REPORT.md for the details.`,
     web ? "## Open it" : "## Run it", run,
     "## Run the tests", test,
+    tests.length > 0 && failing > 0 && `${failing} of these tests ${failing === 1 ? "is" : "are"} expected to fail; REPORT.md says why.`,
     "## Files", table(["File", "What it is"], [...source.filter((p) => !(web && p === "package.json")).map((p) => [p, purpose.get(p) ?? "Source"]), ...extras], true),
     "## Who wrote this", "This software, its tests and its spec were written by AI (softserve, using Google Gemini models). No person has reviewed it. Try it yourself before you rely on it.",
   ]);
@@ -85,7 +89,8 @@ function report(s: RunState): string {
   const outcome = verdict(s);
   const results = deliveredResults(s);
   const progress = (s as Partial<EngineState>).progress;
-  const addressed = progress?.addressed ?? [];
+  const changed = s.changedAfterReview ?? [];
+  const unmatched = s.unmatchedFindings ?? 0;
   const spec = s.spec;
   const assumptions = spec?.requirements.flatMap((r) => (r.assumption ? [`${r.id}: ${r.assumption}`] : [])) ?? [];
   const testNotes = s.log.filter((l) => l.stage === "tests" && l.kind === "note").map((l) => l.text);
@@ -98,21 +103,24 @@ function report(s: RunState): string {
     "The checks were written by the same AI that wrote the code, so try it yourself too.",
     s.endedEarly === "calls" && "The run stopped at its limit of model calls. This is the best version it had.",
     s.endedEarly === "build" && "Some files were not finished properly within the allowed attempts when the code was first written.",
+    progress?.cutOff && `The process stopped before its end: ${line(progress.cutOff)} This is the best version it had.`,
     progress?.packagedEarly && "This folder was packaged before the process had finished.",
     "## Requirements",
     outcome.requirements.length ? table(["Id", "Requirement", "Result"], outcome.requirements.map((r) => [r.id, r.statement, r.status])) : "None recorded.",
     "## Checks",
-    results.length ? table(["Check", "Kind", "Requirement", "Result", "Detail"], results.map((r) => [r.name, LAYER[r.layer], r.requirement ?? "", STATUS[r.status], r.status === "pass" ? "" : r.detail])) : "No checks were run on this version.",
+    results.length ? table(["Check", "Kind", "Requirement", "Result", "Detail"], results.map((r) => [r.name, LAYER[r.layer], r.requirement ?? "", STATUS[r.status], r.detail])) : "No checks were run on this version.",
     "## Tests that do not count",
-    s.excluded.length ? table(["Test", "Why", "Reason"], s.excluded.map((e) => [e.id, e.why === "hollow" ? "proves nothing" : "contradicts the spec", e.reason])) : "None.",
+    s.excluded.length ? table(["Test", "Why", "Reason"], s.excluded.map((e) => [e.id, e.why === "hollow" ? "proves nothing" : "contradicts the spec", e.reason])) : progress?.redCheckMissed ? "None were identified." : "None.",
+    progress?.redCheckMissed && "Some or all of the tests could not be tried against an empty program, so there may be tests here that prove nothing.",
     testNotes.length > 0 && "## Notes on the tests",
     testNotes.length > 0 && list(testNotes, ""),
     "## Edge cases",
     spec?.edgeCases.length ? `The tests were asked to cover these. Which of them a test really exercises was not recorded.\n\n${table(["Input", "Expected"], spec.edgeCases.map((e) => [e.input, e.expected]))}` : "None listed.",
     "## Review",
     s.reviewed ? "A separate model call read the finished code once." : "The code was not reviewed.",
-    s.reviewed && (s.findings.length ? `Open findings:\n\n${findings(s.findings)}` : addressed.length ? "No other findings are open." : "It reported no findings that could be confirmed in the code."),
-    addressed.length > 0 && `Changed after the review. The checks ran again, but the code was not reviewed a second time:\n\n${findings(addressed)}`,
+    s.reviewed && (s.findings.length ? `Open findings:\n\n${findings(s.findings)}` : changed.length ? "No other findings are open." : !unmatched && "It reported no findings."),
+    s.reviewed && unmatched > 0 && `${unmatched} ${unmatched === 1 ? "finding was" : "findings were"} dropped, because the code quoted is not in the files. This is not a clean review.`,
+    changed.length > 0 && `Changed after the review. The checks ran again, but the code was not reviewed a second time:\n\n${findings(changed)}`,
     "## Design decisions",
     s.plan?.decisions.length ? table(["Decision", "Why", "Alternative"], s.plan.decisions.map((d) => [d.what, d.why, d.alternative])) : "None recorded.",
     "## Questions and answers",

@@ -29,13 +29,13 @@ export function stopForCalls(s: EngineState, io: StepIO): EngineState {
   return enter(io.log({ ...s, endedEarly: s.endedEarly ?? "calls" }, "note", "Reached the limit of model calls. Packaging the best version so far."), "package");
 }
 
-/** No second review runs, so a finding is only marked as addressed when the code it quoted is gone. */
+/** No second review runs, so a finding only leaves the open list when the code it quoted is gone. */
 function closeReview(s: EngineState, worse: boolean, io: StepIO): EngineState {
   const squash = (t: string) => t.replace(/\s+/g, " ").trim();
   const open = (f: Finding) => f.severity === "low" || worse || squash(s.files[f.file] ?? "").includes(squash(f.quote));
-  const addressed = s.findings.filter((f) => !open(f));
-  const next: EngineState = { ...s, findings: s.findings.filter(open) };
+  const changedAfterReview = s.findings.filter((f) => !open(f));
+  const next: EngineState = { ...s, findings: s.findings.filter(open), changedAfterReview };
   const high = next.findings.filter((f) => f.severity === "high").length;
-  const text = `${plural(addressed.length, "review finding")} changed in the code, ${high} serious still open.`;
-  return patch(enter(io.log(next, "note", text), "package"), { addressed, reviewing: false });
+  const text = `${plural(changedAfterReview.length, "review finding")} changed in the code, ${high} serious still open.`;
+  return patch(enter(io.log(next, "note", text), "package"), { reviewing: false });
 }

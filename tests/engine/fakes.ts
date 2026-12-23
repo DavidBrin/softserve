@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { createEngine, type EngineOptions, type EngineState } from "@/lib/engine";
+import { createEngine, type EngineOptions, type EngineState, type RunLocks } from "@/lib/engine";
 import { StepError, type CallStep, type CheckLayer, type CheckResult, type FileMap, type Gates, type Kind, type Plan, type Role, type Runner, type RunState, type Spec, type StepErrorKind, type StepOptions, type Store, type TestSuite } from "@/lib/types";
 
 /* A tiny world: model answers are JSON, and code "fails" a check when a file contains FAIL(<id>). */
@@ -56,11 +56,11 @@ export function fakeGates(): Gates {
 
 export function fakeRunner() {
   const seen: string[] = [];
-  const result = (files: FileMap, layer: CheckLayer, name: string, requirement: string | null, file: string | null = null): CheckResult => {
+  const result = (files: FileMap, layer: CheckLayer, name: string, requirement: string | null, testFile: string | null = null): CheckResult => {
     const id = `${layer}:${name}`, all = Object.values(files).join("\n");
     const stub = "stub" in files || Object.values(files).every((t) => !t.includes("REAL"));
     const bad = stub ? layer !== "static" && !name.includes("hollow") : all.includes(`FAIL(${id})`);
-    return { id, layer, name, requirement, status: bad ? "fail" : "pass", cause: bad ? "assert" : null, detail: bad ? "expected 3, got 4" : "", file };
+    return { id, layer, name, requirement, status: bad ? "fail" : "pass", cause: bad ? "assert" : null, detail: bad ? "expected 3, got 4" : "", file: bad ? "src/add.js" : null, ...(testFile && { testFile }) };
   };
   const runner: Runner = {
     async inspect(_k, files) {
@@ -71,7 +71,7 @@ export function fakeRunner() {
     async unit(_k, files, tests) {
       seen.push("unit");
       return Object.entries(tests).flatMap(([path, text]) => Object.values(files).join().includes(`NOLOAD(${path})`)
-        ? [{ id: `unit:${path}`, layer: "unit" as const, name: path, requirement: null, status: "fail" as const, cause: "load" as const, detail: "no such export", file: path }]
+        ? [{ id: `unit:${path}`, layer: "unit" as const, name: path, requirement: null, status: "fail" as const, cause: "load" as const, detail: "no such export", file: "src/add.js" }]
         : [...text.matchAll(UNIT)].map((m) => (m[1] ? result(files, "unit", `${m[1]} ${m[2]}`, m[1], path) : result(files, "unit", `test_${m[3]}_${m[4]}`, m[3]!, path))));
     },
     async ui(files, checks) { seen.push("ui"); return [result(files, "boot", "start", null), ...checks.map((c) => result(files, "ui", c.name, c.requirement))]; },
@@ -124,6 +124,18 @@ export function world(kind: Kind = "web", queue: Partial<Record<Role, Reply[]>> 
   const engine = createEngine({ gates: fakeGates(), call: model.call, runner: run.runner, store: memory.store, now: () => t++, singleFile: () => "<single>", ...extra });
   const s = () => engine.state() as EngineState;
   return { engine, model, run, memory, s, logs: () => s().log.map((l) => l.text).join("\n") };
+}
+/** Locks shared by several engines, as tabs of one browser share them. */
+export function sharedLocks() {
+  const taken = new Set<string>();
+  const locks: RunLocks = {
+    async hold(id) {
+      if (taken.has(id)) return null;
+      taken.add(id);
+      return async () => { taken.delete(id); };
+    },
+  };
+  return { locks, taken };
 }
 export const ASK = "make me an adder please";
 export const flush = () => vi.advanceTimersByTimeAsync(0);

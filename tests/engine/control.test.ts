@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEngine, type EngineState } from "@/lib/engine";
-import type { Live, RunState } from "@/lib/types";
-import { ASK, deferred, fakeGates, fakeModel, fakeRunner, flush, makeSpec, memoryStore, world } from "./fakes";
+import { RunElsewhereError, type Live, type RunState } from "@/lib/types";
+import { ASK, deferred, fakeGates, fakeModel, fakeRunner, flush, makePlan, makeSpec, memoryStore, sharedLocks, world } from "./fakes";
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
@@ -115,13 +115,13 @@ describe("resume after a reload", () => {
 });
 
 describe("step errors", () => {
-  it.each(["busy", "rate", "network", "server"] as const)("%s retries by itself after 10, 30 and 60 s, then waits", async (kind) => {
-    const w = world("web", { plan: [kind, kind, kind, kind] });
+  it.each(["busy", "rate", "server"] as const)("%s retries by itself after 10 and 30 s, then waits", async (kind) => {
+    const w = world("web", { plan: [kind, kind, kind] });
     await w.engine.start(ASK, null);
     expect(w.s()).toMatchObject({ status: "paused", pauseReason: kind, stage: "plan" });
     expect(w.s().retryAt).toBeGreaterThan(0);
     expect(w.logs()).toContain("Trying again in 10 s.");
-    for (const [ms, calls] of [[9_999, 2], [1, 3], [30_000, 4], [60_000, 5], [600_000, 5]] as const) {
+    for (const [ms, calls] of [[9_999, 2], [1, 3], [30_000, 4], [600_000, 4]] as const) {
       await vi.advanceTimersByTimeAsync(ms);
       expect(w.model.calls).toHaveLength(calls);
     }
@@ -129,6 +129,13 @@ describe("step errors", () => {
     await w.engine.resume();
     expect(w.s()).toMatchObject({ status: "done", pauseReason: null, error: null });
     expect(w.s().calls).toHaveLength(6);
+  });
+  it("network waits at once, because the client has already retried", async () => {
+    const w = world("web", { plan: ["network"] });
+    await w.engine.start(ASK, null);
+    expect(w.s()).toMatchObject({ status: "paused", pauseReason: "network", retryAt: null });
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(w.model.calls).toHaveLength(2);
   });
   it("starts the delays again after a success", async () => {
     const w = world("web", { plan: ["busy"], tests: ["busy"] });
@@ -187,6 +194,95 @@ describe("step errors", () => {
     await w.engine.start(ASK, null);
     await w.engine.finishNow();
     expect(w.s().status).toBe("paused");
+  });
+});
+
+describe("two tabs", () => {
+  function tabs(first: Parameters<typeof world>[1] = {}, second: Parameters<typeof world>[1] = {}) {
+    const { locks, taken } = sharedLocks(), { store, runs } = memoryStore();
+    let t = 1;
+    const extra = { locks, store, now: () => t++ };
+    return { a: world("web", first, undefined, extra), b: world("web", second, undefined, extra), store, runs, taken };
+  }
+  it("refuses to drive a run another tab is driving, and changes nothing", async () => {
+    const hold = deferred<object>();
+    const { a, b, store, taken } = tabs({ plan: [() => hold.promise] });
+    const done = a.engine.start(ASK, null);
+    await flush();
+    const saved = structuredClone(await store.latest())!;
+    await expect(b.engine.resume(structuredClone(saved))).rejects.toBeInstanceOf(RunElsewhereError);
+    expect(b.engine.state()).toBeNull();
+    expect(b.model.calls).toHaveLength(0);
+    expect(await store.latest()).toEqual(saved);
+    hold.resolve({ value: makePlan() });
+    await done;
+    expect(a.s().status).toBe("done");
+    await flush();
+    expect(taken.size).toBe(0);
+  });
+  it("keeps the lock while a retry is pending and gives it up after stop", async () => {
+    const { a, b, store } = tabs({ plan: ["busy"] });
+    await a.engine.start(ASK, null);
+    const saved = (await store.latest())!;
+    await expect(b.engine.resume(saved)).rejects.toBeInstanceOf(RunElsewhereError);
+    a.engine.stop();
+    await flush();
+    await b.engine.resume((await store.latest())!);
+    expect(b.s().status).toBe("done");
+  });
+  it("continues from the newer copy when another tab got further", async () => {
+    const { a, b, store } = tabs({ plan: ["quota"] });
+    await a.engine.start(ASK, null);
+    await b.engine.resume((await store.latest())!);
+    expect(b.s().status).toBe("done");
+    await a.engine.resume();
+    expect(a.s().status).toBe("done");
+    expect(a.model.calls).toHaveLength(2);
+    a.engine.stop();
+    expect((await store.latest())!.status).toBe("done");
+  });
+  it("never brings back a run that another tab deleted", async () => {
+    const hold = deferred<object>();
+    const { a, b, runs } = tabs({ plan: [() => hold.promise] });
+    const done = a.engine.start(ASK, null);
+    await flush();
+    await b.engine.clear(); // "Start over" on the run it found in the store
+    expect(runs.size).toBe(0);
+    hold.resolve({ value: makePlan() });
+    await done;
+    expect(a.s().status).toBe("done");
+    expect(runs.size).toBe(0);
+  });
+  it("stop works while the lock is still being asked for", async () => {
+    const gate = deferred<() => Promise<void>>();
+    const w = world("web", { plan: ["quota"] }, undefined, {});
+    await w.engine.start(ASK, null);
+    const slow = world("web", {}, undefined, { locks: { hold: () => gate.promise } });
+    const resuming = slow.engine.resume(w.s());
+    slow.engine.stop();
+    const released = vi.fn(async () => {});
+    gate.resolve(released);
+    await resuming;
+    await flush();
+    expect(slow.model.calls).toHaveLength(0);
+    expect(released).toHaveBeenCalledOnce();
+  });
+  it("builds anyway when locks do not work", async () => {
+    const w = world("web", {}, undefined, { locks: { hold: async () => { throw new Error("SecurityError"); } } });
+    await w.engine.start(ASK, null);
+    expect(w.s().status).toBe("done");
+  });
+  it("uses the browser's locks by default", async () => {
+    const asked: string[] = [];
+    let free = true;
+    vi.stubGlobal("navigator", { locks: { async request(name: string, _o: object, fn: (l: object | null) => unknown) { asked.push(name); return fn(free ? {} : null); } } });
+    const w = world("web", { plan: ["quota"] });
+    await w.engine.start(ASK, null);
+    expect(asked[0]).toContain(w.s().id);
+    free = false;
+    await expect(w.engine.resume()).rejects.toBeInstanceOf(RunElsewhereError);
+    expect(w.s().status).toBe("paused");
+    vi.unstubAllGlobals();
   });
 });
 
